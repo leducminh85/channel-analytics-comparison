@@ -202,3 +202,16 @@ model MonthlyStat {
   @@unique([channelId, month])
   @@map("monthly_stats")
 }
+
+// Durable daily scheduler state (03:00 Asia/Ho_Chi_Minh).
+model DailyUpdateRun {
+  day         String    @id
+  status      String
+  runId       String    @map("run_id")
+  startedAt   DateTime  @map("started_at") @db.Timestamptz(6)
+  heartbeatAt DateTime  @map("heartbeat_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  summary     Json?
+
+  @@map("daily_update_runs")
+}

@@ -317,3 +317,23 @@ Use this only for local development. Replace the credentials and `NEXTAUTH_SECRE
 - Put the app behind TLS, typically through a reverse proxy or a cloud platform that terminates HTTPS.
 - Use a dedicated production database instead of a local Docker volume.
 - Set up regular PostgreSQL backups.
+
+
+## Daily automatic updates
+
+The long-running Next.js Node server runs the same channel update workflow as
+**Update all** at 03:00 Asia/Ho_Chi_Minh (UTC+7), checked every 30 seconds.
+Keep the server and PostgreSQL running. This in-process scheduler is not intended
+for serverless hosts that suspend idle processes.
+
+Apply database migrations before starting the server. The scheduler uses the
+`daily_update_runs` table to claim each local calendar day, record results, and
+prevent duplicate daily runs across server instances. If the server starts after
+03:00, it catches up for the current day only. Interrupted runs may resume after
+a 10-minute lease expires; completed/partial/failed runs are not automatically
+retried on the same day. Individual channel errors are recorded and the remaining
+channels continue. Video sync runs sequentially after channel statistics.
+
+Set `DAILY_UPDATES_ENABLED=false` to disable scheduling and restart the server.
+Logs are prefixed `[DailyUpdate]`. API authentication failures and provider rate
+limits can still cause partial updates; scheduling does not bypass those limits.
