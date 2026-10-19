@@ -6,6 +6,7 @@ import { getVidiqStats } from "@/lib/services/vidiq";
 import { authOptions } from "@/lib/auth";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { getSessionUserId, requireGroupAccess } from "@/lib/groupAccess";
 import type { Prisma } from "@prisma/client";
 import { scheduleVideoSync } from "@/lib/services/videoSync";
@@ -352,7 +353,7 @@ async function refreshChannelData(channel: {
   updatedAt: Date;
   youtubeUpdatedAt?: Date | null;
   vidiqUpdatedAt?: Date | null;
-}) {
+}, syncVideos = true) {
   const attemptedAt = new Date();
   let youtubeStats: Awaited<ReturnType<typeof getChannelStats>>;
 
@@ -363,7 +364,7 @@ async function refreshChannelData(channel: {
     throw youtubeError;
   }
 
-  await scheduleVideoSync(channel.id);
+  if (syncVideos) await scheduleVideoSync(channel.id);
 
   let vidiqData: Awaited<ReturnType<typeof getVidiqStats>> | null = null;
   const shouldFetchVidiq = !channel.vidiqUpdatedAt || !wasUpdatedToday(channel.vidiqUpdatedAt);
@@ -775,22 +776,34 @@ export async function updateAllAdminChannels() {
   let attempted = 0;
   const failed: Array<{ channelId: string; title: string; message: string }> = [];
 
+  const videoChannelIds: string[] = [];
+  // One callback, one video worker at a time: do not flood the DB pool/API.
+  after(async () => {
+    for (const channelId of videoChannelIds) {
+      try {
+        await scheduleVideoSync(channelId, false);
+      } catch (error) {
+        console.error("[Admin video sync]", channelId, error);
+      }
+    }
+  });
+
   for (const channel of channels) {
-    if (wasFullyUpdatedToday(channel)) {
-      await scheduleVideoSync(channel.id);
-      skipped += 1;
-      continue;
-    }
-
-    if (attempted > 0) {
-      await delay(getAdminBatchDelayMs());
-    }
-
-    attempted += 1;
-
     try {
-      await refreshChannelData(channel);
-      updated += 1;
+      if (wasFullyUpdatedToday(channel)) {
+        videoChannelIds.push(channel.id);
+        skipped += 1;
+        continue;
+      }
+      if (attempted > 0) await delay(getAdminBatchDelayMs());
+      attempted += 1;
+      const result = await refreshChannelData(channel, false);
+      videoChannelIds.push(channel.id);
+      if (result.warning) {
+        failed.push({ channelId: channel.id, title: channel.title, message: result.warning });
+      } else {
+        updated += 1;
+      }
     } catch (error: unknown) {
       failed.push({
         channelId: channel.id,

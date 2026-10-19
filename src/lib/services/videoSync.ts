@@ -57,7 +57,7 @@ async function runSync(channelId: string, youtubeChannelId: string, runId: strin
 
 // A database lease prevents duplicate workers across requests/processes. A stopped
 // process can be retried after two minutes, preserving saved pages.
-export async function scheduleVideoSync(channelId: string) {
+export async function scheduleVideoSync(channelId: string, background = true) {
   const channel = await prisma.channel.findUniqueOrThrow({ where: { id: channelId }, select: { channel_id: true } });
   await prisma.channelVideoSync.upsert({ where: { channelId }, create: { channelId }, update: {} });
   const runId = randomUUID();
@@ -68,6 +68,9 @@ export async function scheduleVideoSync(channelId: string) {
     ] },
     data: { runId, status: "RUNNING", startedAt: new Date(), heartbeatAt: new Date(), processed: 0, error: null },
   });
-  if (claimed.count) after(() => runSync(channelId, channel.channel_id, runId));
+  if (claimed.count) {
+    if (background) after(() => runSync(channelId, channel.channel_id, runId));
+    else await runSync(channelId, channel.channel_id, runId);
+  }
   return { started: Boolean(claimed.count) };
 }
