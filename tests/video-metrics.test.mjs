@@ -1,3 +1,14 @@
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+function loadVidiq() {
+  const exports = {};
+  const code = ts.transpileModule(fs.readFileSync('src/lib/services/vidiq.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  vm.runInNewContext(code, { exports, process, console, URL, Date, Error, Response,
+    require: name => { assert.equal(name, './vidiqRateLimit'); return { vidiqFetch: (...args) => globalThis.fetch(...args) }; },
+  });
+  return exports;
+}
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeVideoMetrics, publicationRange } from '../src/lib/videoFilters.ts';
@@ -43,7 +54,7 @@ test('metrics tries remaining tokens after 403 and sends only long video IDs', a
     return attempts < 3 ? new Response('', { status: 403 }) : Response.json({ data: [{ video_id: 'test-video', breakout_score: 10 }] });
   };
   try {
-    const { getVidiqVideoMetrics } = await import('../src/lib/services/vidiq.ts');
+    const { getVidiqVideoMetrics } = loadVidiq();
     assert.deepEqual(await getVidiqVideoMetrics(['test-video']), { data: [{ video_id: 'test-video', breakout_score: 10 }] });
     assert.equal(attempts, 3);
     await assert.rejects(() => getVidiqVideoMetrics(Array(31).fill('video')));
@@ -59,7 +70,7 @@ test('Retry-After is restored after restart and metrics cooldown does not block 
   names.forEach((n,i) => { if (i === 0) process.env[n] = 'retry-test'; else delete process.env[n]; });
   const originalFetch = globalThis.fetch;
   try {
-    const mod = await import('../src/lib/services/vidiq.ts?retry-test');
+    const mod = loadVidiq();
     let metricsCalls = 0, statsCalls = 0;
     globalThis.fetch = async url => {
       if (String(url).includes('/videos/metrics')) {
@@ -75,7 +86,7 @@ test('Retry-After is restored after restart and metrics cooldown does not block 
     await assert.rejects(() => mod.getVidiqVideoMetrics(['test']), e => e.retryAfterMs > 3590000);
     const rows = mod.vidiqCooldowns();
     assert.equal(rows.length, 1);
-    const restarted = await import('../src/lib/services/vidiq.ts?retry-restart');
+    const restarted = loadVidiq();
     restarted.restoreVidiqCooldowns(rows);
     await assert.rejects(() => restarted.getVidiqVideoMetrics(['test']), e => e.retryAfterMs > 3590000);
     assert.equal(metricsCalls, 1);

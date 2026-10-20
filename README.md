@@ -369,3 +369,10 @@ Run unit tests with `npm test`. For an isolated PostgreSQL integration test, bui
 the worker, set `WORKER_INTEGRATION_TEST=1`, then run `npm test`. This test creates
 and drops a randomly named test database, requiring CREATE DATABASE permission;
 it does not modify application data.
+
+All outbound VidIQ calls share a PostgreSQL-backed request gate, regardless of
+endpoint or token. The next request waits at least 30 seconds after the previous
+request finishes, including failures and token fallback. The web and worker share
+this limit. A durable pre-dispatch deadline also survives a process crash. Existing
+provider Retry-After deadlines and the 60-second channel-statistics pacing still
+apply when they require a longer wait.

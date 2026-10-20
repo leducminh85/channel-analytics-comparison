@@ -62,6 +62,26 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     await finishJobIfReady(jobId);
     assert.equal((await prisma.updateJob.findUniqueOrThrow({ where: { id: jobId } })).status, 'COMPLETED');
     assert.equal((await enqueueUpdates('DAILY', undefined, '2026-10-19')).jobId, jobId);
+    // Independent transport instances share the database gate across endpoints.
+    const originalFetch = globalThis.fetch;
+    const transportPath = require.resolve('../.worker/lib/services/vidiqRateLimit.js');
+    const firstTransport = require(transportPath);
+    delete require.cache[transportPath];
+    const secondTransport = require(transportPath);
+    const starts = [];
+    globalThis.fetch = async () => { starts.push(Date.now()); return new Response('{}', { status: 403 }); };
+    try {
+      await Promise.all([
+        firstTransport.vidiqFetch('https://api.vidiq.com/youtube/videos/metrics', {}),
+        secondTransport.vidiqFetch('https://api.vidiq.com/youtube/channels/public/stats', {}),
+      ]);
+      assert.equal(starts.length, 2);
+      assert.ok(starts[1] - starts[0] >= 30000, `Gap was ${starts[1] - starts[0]}ms`);
+      const deadline = await prisma.apiCooldown.findUniqueOrThrow({ where: { key: 'vidiq-global-request' } });
+      assert.ok(deadline.until.getTime() >= starts[1] + 29000);
+    } finally { globalThis.fetch = originalFetch; }
+    // Idle transport pools close their test database connections.
+    await new Promise(resolve => setTimeout(resolve, 1500));
     // PostgreSQL session lock rejects a second owner, then releases on disconnect.
     const owner = new Client({ connectionString: testUrl.toString() });
     contender = new Client({ connectionString: testUrl.toString() });

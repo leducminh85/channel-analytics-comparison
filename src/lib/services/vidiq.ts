@@ -1,3 +1,5 @@
+import { vidiqFetch } from "./vidiqRateLimit";
+
 const VIDIQ_BEARER_TOKENS = [
   { value: process.env.VIDIQ_BEARER_TOKEN, label: "VIDIQ_BEARER_TOKEN" },
   { value: process.env.VIDIQ_BEARER_TOKEN2, label: "VIDIQ_BEARER_TOKEN2" },
@@ -14,8 +16,8 @@ export async function getVidiqVideoMetrics(videoIds: string[]): Promise<unknown>
   for (const token of tokens) {
     getTokenState(`metrics:${token.label}`).lastUsedAt = Date.now();
     try {
-      const response = await fetch("https://api.vidiq.com/youtube/videos/metrics", {
-        method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000),
+      const response = await vidiqFetch("https://api.vidiq.com/youtube/videos/metrics", {
+        method: "POST", cache: "no-store",
         headers: { accept: "application/json", "content-type": "application/json", authorization: `Bearer ${token.value}`, "x-vidiq-client": getVidiqClientHeader() },
         body: JSON.stringify({ longVideos: videoIds, shortVideos: [] }),
       });
@@ -331,9 +333,8 @@ async function fetchVidiqStatsWithToken(channelId: string, token: string, tokenL
   url.searchParams.set("from", from);
   url.searchParams.set("to", to);
 
-  const response = await fetch(url, {
+  const response = await vidiqFetch(url, {
     cache: "no-store",
-    signal: AbortSignal.timeout(20000),
     headers: {
       "accept": "*/*",
       "authorization": `Bearer ${token}`,
