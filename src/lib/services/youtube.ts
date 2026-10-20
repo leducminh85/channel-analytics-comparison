@@ -97,7 +97,8 @@ export async function getChannelStats(channelId: string) {
   console.info("[YouTube] Fetching channel stats", { channelId });
 
   const response = await fetch(
-    `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${channelId}&key=${YOUTUBE_API_KEY}`
+    `https://www.googleapis.com/youtube/v3/channels?part=snippet,statistics&id=${channelId}&key=${YOUTUBE_API_KEY}`,
+    { signal: AbortSignal.timeout(20000), cache: "no-store" }
   );
   const data = await readJsonResponse(response);
 

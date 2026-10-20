@@ -215,3 +215,45 @@ model DailyUpdateRun {
 
   @@map("daily_update_runs")
 }
+
+
+model UpdateJob {
+  id          String @id
+  status      String @default("QUEUED")
+  source      String
+  createdAt   DateTime @default(now())
+  completedAt DateTime?
+  tasks       UpdateTask[]
+  @@map("update_jobs")
+}
+model UpdateTask {
+  id          String @id
+  jobId       String
+  channelId   String
+  stage       String @default("STATS")
+  status      String @default("QUEUED")
+  pageToken   String @default("")
+  playlistId  String?
+  metricCursor String @default("")
+  fullUpdate Boolean @default(true)
+  statsComplete Boolean @default(false)
+  processed   Int @default(0)
+  attempts    Int @default(0)
+  availableAt DateTime @default(now())
+  updatedAt   DateTime @default(now())
+  error       String?
+  job         UpdateJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  @@unique([jobId, channelId])
+  @@index([status, availableAt])
+  @@map("update_tasks")
+}
+model UpdateSchedule {
+  day String @id
+  jobId String
+  @@map("update_schedule")
+}
+model ApiCooldown {
+  key String @id
+  until DateTime
+  @@map("api_cooldowns")
+}

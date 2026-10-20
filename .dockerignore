@@ -10,3 +10,8 @@ npm-debug.log*
 tsconfig.tsbuildinfo
 Dockerfile
 docker-compose.yml
+
+.worker
+*server*.log
+production*.log
+worker*.log

@@ -39,6 +39,10 @@ export async function listChannelVideos(input: { channelId?: string; groupId?: s
     ...((input.startDate || input.endDate) ? { publishedAt: publicationRange(input.startDate, input.endDate) } : {}),
     ...(input.search?.trim() ? { title: { contains: input.search.trim().slice(0, 200), mode: "insensitive" } } : {}),
   };
+  const queueChannelIds = input.channelId ? [input.channelId] : (await prisma.channel.findMany({
+    where: { groups: { some: { groupId: input.groupId } } }, select: { id: true },
+  })).map(channel => channel.id);
+  const pendingTasks = await prisma.updateTask.findMany({ where: { channelId: { in: queueChannelIds }, status: "QUEUED" }, select: { stage: true, processed: true, error: true } });
   const [total, saved, sync, activeGroupSyncs] = await Promise.all([
     prisma.channelVideo.count({ where }),
     prisma.channelVideo.count({ where: scope }),
@@ -64,8 +68,8 @@ export async function listChannelVideos(input: { channelId?: string; groupId?: s
   return {
     videos: videos.map(video => ({ ...video, viewCount: video.viewCount.toString(), publishedAt: video.publishedAt?.toISOString() || null })),
     total, saved, page, pages,
-    isSyncing: activeGroupSyncs > 0 || Boolean(sync && ACTIVE_SYNC_STATUSES.includes(sync.status) && !stale),
-    sync: sync ? {
+    isSyncing: pendingTasks.length > 0 || activeGroupSyncs > 0 || Boolean(sync && ACTIVE_SYNC_STATUSES.includes(sync.status) && !stale),
+    sync: pendingTasks.length ? { status: "RUNNING", processed: pendingTasks[0].processed, error: pendingTasks[0].error, completedAt: null } : sync ? {
       status: stale ? "INTERRUPTED" : sync.status, processed: sync.processed,
       error: stale ? "Đồng bộ bị gián đoạn. Bấm đồng bộ để tiếp tục lấy dữ liệu." : sync.error,
       completedAt: sync.completedAt?.toISOString() || null,

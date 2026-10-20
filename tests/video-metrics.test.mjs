@@ -52,3 +52,37 @@ test('metrics tries remaining tokens after 403 and sends only long video IDs', a
     names.forEach((name, index) => { if (previous[index] === undefined) delete process.env[name]; else process.env[name] = previous[index]; });
   }
 });
+
+test('Retry-After is restored after restart and metrics cooldown does not block stats', async () => {
+  const names = ['VIDIQ_BEARER_TOKEN', 'VIDIQ_BEARER_TOKEN2', 'VIDIQ_BEARER_TOKEN3', 'VIDIQ_BEARER_TOKEN4', 'VIDIQ_BEARER_TOKEN5', 'VIDIQ_BEARER_TOKEN6'];
+  const previous = names.map(n => process.env[n]);
+  names.forEach((n,i) => { if (i === 0) process.env[n] = 'retry-test'; else delete process.env[n]; });
+  const originalFetch = globalThis.fetch;
+  try {
+    const mod = await import('../src/lib/services/vidiq.ts?retry-test');
+    let metricsCalls = 0, statsCalls = 0;
+    globalThis.fetch = async url => {
+      if (String(url).includes('/videos/metrics')) {
+        metricsCalls++;
+        return new Response('', { status: 429, headers: { 'retry-after': '3600' } });
+      }
+      statsCalls++;
+      return Response.json([{ id: 'test', stats: [
+        { recorded_at: '2026-10-17T00:00:00Z', subscribers: 10, views: 100, videos: 2 },
+        { recorded_at: '2026-10-18T00:00:00Z', subscribers: 12, views: 200, videos: 2 },
+      ] }]);
+    };
+    await assert.rejects(() => mod.getVidiqVideoMetrics(['test']), e => e.retryAfterMs > 3590000);
+    const rows = mod.vidiqCooldowns();
+    assert.equal(rows.length, 1);
+    const restarted = await import('../src/lib/services/vidiq.ts?retry-restart');
+    restarted.restoreVidiqCooldowns(rows);
+    await assert.rejects(() => restarted.getVidiqVideoMetrics(['test']), e => e.retryAfterMs > 3590000);
+    assert.equal(metricsCalls, 1);
+    await restarted.getVidiqStats('test');
+    assert.equal(statsCalls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+    names.forEach((n,i) => { if (previous[i] === undefined) delete process.env[n]; else process.env[n] = previous[i]; });
+  }
+});

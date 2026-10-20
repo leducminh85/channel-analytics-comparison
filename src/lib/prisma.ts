@@ -2,7 +2,7 @@ import { PrismaClient } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import pg from "pg";
 
-const getDatabaseUrl = () => {
+export const getDatabaseUrl = () => {
   const url = process.env.DATABASE_URL;
   if (url?.startsWith("prisma+postgres://")) {
     try {
@@ -24,7 +24,7 @@ const prismaClientSingleton = () => {
     max: 10,
     idleTimeoutMillis: 30000,
   });
-  const adapter = new PrismaPg(pool);
+  const adapter = new PrismaPg(pool, { disposeExternalPool: true });
   return new PrismaClient({ adapter });
 };
 

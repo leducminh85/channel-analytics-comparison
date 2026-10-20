@@ -48,3 +48,8 @@ next-env.d.ts
 /prisma/*.db-journal
 /.venv/
 __pycache__/
+
+/.worker/
+/*server*.log
+/worker*.log
+/production*.log

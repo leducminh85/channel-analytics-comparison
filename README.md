@@ -319,21 +319,53 @@ Use this only for local development. Replace the credentials and `NEXTAUTH_SECRE
 - Set up regular PostgreSQL backups.
 
 
-## Daily automatic updates
+## Durable updates and production
 
-The long-running Next.js Node server runs the same channel update workflow as
-**Update all** at 03:00 Asia/Ho_Chi_Minh (UTC+7), checked every 30 seconds.
-Keep the server and PostgreSQL running. This in-process scheduler is not intended
-for serverless hosts that suspend idle processes.
+Build and run the web server and separate worker:
 
-Apply database migrations before starting the server. The scheduler uses the
-`daily_update_runs` table to claim each local calendar day, record results, and
-prevent duplicate daily runs across server instances. If the server starts after
-03:00, it catches up for the current day only. Interrupted runs may resume after
-a 10-minute lease expires; completed/partial/failed runs are not automatically
-retried on the same day. Individual channel errors are recorded and the remaining
-channels continue. Video sync runs sequentially after channel statistics.
+```sh
+npx prisma migrate deploy
+npm run build
+npm run start:production -- --port 3001
+```
 
-Set `DAILY_UPDATES_ENABLED=false` to disable scheduling and restart the server.
-Logs are prefixed `[DailyUpdate]`. API authentication failures and provider rate
-limits can still cause partial updates; scheduling does not bypass those limits.
+For an existing database previously managed with `prisma db push`, baseline its
+migration history before using `migrate deploy`. Never reset an existing database.
+The production launcher supervises two independent processes and restarts either
+one after a crash. Alternatively run `npm start -- --port 3001` and `npm run worker`
+under your process manager. Docker starts the same production launcher.
+Keep the host and PostgreSQL running; auto-start after an OS reboot requires your
+host's service manager or Docker's restart policy.
+
+The worker schedules **Update all** at 03:00 Asia/Ho_Chi_Minh (UTC+7), with a
+current-day catch-up after a late start. Set `DAILY_UPDATES_ENABLED=false` to disable
+only the daily schedule; manually queued requests still run.
+
+Manual, single-channel, video and daily requests use one persistent active job.
+A PostgreSQL transaction lock serializes enqueue/finalization; a separate session
+advisory lock allows only one worker to process jobs, including across calendar
+days. If another worker starts it waits for ownership. Losing the lock connection
+terminates the worker so it cannot continue without ownership.
+
+`update_jobs`, `update_tasks` and `update_schedule` store requests and progress.
+Each task checkpoints statistics, each video page, and each batch of up to 30
+VidIQ scores. Data and checkpoints commit together. A worker restart resumes from
+the last committed checkpoint (an interrupted page may be fetched again safely).
+Web restarts and closed browser tabs do not interrupt the worker.
+
+VidIQ uses all configured tokens, with separate cooldowns for stats and metrics.
+`api_cooldowns` persists provider deadlines and worker availability. Retry-After
+is respected across restarts; other failures use bounded exponential backoff.
+After 20 consecutive failures at the same checkpoint a channel is marked failed;
+other channels continue. Successful checkpoints reset the attempt counter.
+Statistics requests are paced at least 60 seconds apart. The admin page shows
+completion counts, pending requests, errors and worker availability. A new manual
+batch can retry failures after the active batch finishes.
+
+The old `daily_update_runs` table is retained as historical data; it is no longer
+used to schedule work. Logs use `[Worker]`. No API credentials are stored in job rows.
+
+Run unit tests with `npm test`. For an isolated PostgreSQL integration test, build
+the worker, set `WORKER_INTEGRATION_TEST=1`, then run `npm test`. This test creates
+and drops a randomly named test database, requiring CREATE DATABASE permission;
+it does not modify application data.

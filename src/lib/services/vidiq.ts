@@ -9,10 +9,10 @@ const VIDIQ_BEARER_TOKENS = [
 
 export async function getVidiqVideoMetrics(videoIds: string[]): Promise<unknown> {
   if (!videoIds.length || videoIds.length > 30) throw new Error("Mỗi lần lấy điểm VidIQ cần từ 1 đến 30 video.");
-  const tokens = getAvailableVidiqTokens(getConfiguredVidiqTokens());
-  if (!tokens.length) throw new Error("Chưa có token VidIQ khả dụng để cập nhật điểm đột biến.");
+  const tokens = getAvailableVidiqTokens(getConfiguredVidiqTokens(), "metrics");
+  if (!tokens.length) throw retryError("metrics");
   for (const token of tokens) {
-    getTokenState(token.label).lastUsedAt = Date.now();
+    getTokenState(`metrics:${token.label}`).lastUsedAt = Date.now();
     try {
       const response = await fetch("https://api.vidiq.com/youtube/videos/metrics", {
         method: "POST", cache: "no-store", signal: AbortSignal.timeout(15000),
@@ -21,17 +21,17 @@ export async function getVidiqVideoMetrics(videoIds: string[]): Promise<unknown>
       });
       if (!response.ok) throw new VidiqHttpError(token.label, response);
       const payload: unknown = await response.json();
-      markTokenSuccess(token.label);
+      markTokenSuccess(`metrics:${token.label}`);
       return payload;
     } catch (error) {
-      markTokenFailure(token.label, error);
+      markTokenFailure(`metrics:${token.label}`, error);
       console.warn("[VidIQ metrics] Request failed", { token: token.label, status: error instanceof VidiqHttpError ? error.status : "network-or-response" });
     }
   }
-  throw new Error("Chưa lấy được điểm đột biến từ VidIQ. Điểm đã lưu được giữ nguyên; hãy thử đồng bộ lại sau.");
+  throw retryError("metrics");
 }
 const VIDIQ_CLIENT_ID = process.env.VIDIQ_CLIENT_ID;
-const VIDIQ_MAX_TOKEN_ATTEMPTS = 2;
+const VIDIQ_MAX_TOKEN_ATTEMPTS = 6;
 const VIDIQ_RATE_LIMIT_COOLDOWN_MS = 30 * 60 * 1000;
 const VIDIQ_FAILURE_COOLDOWN_MS = 5 * 60 * 1000;
 const VIDIQ_FAILURES_BEFORE_COOLDOWN = 3;
@@ -135,14 +135,14 @@ function getRetryAfterMs(value: string | null) {
   return null;
 }
 
-function getAvailableVidiqTokens(tokens: VidiqToken[]) {
+function getAvailableVidiqTokens(tokens: VidiqToken[], endpoint = "stats") {
   const now = Date.now();
 
   return tokens
-    .filter((token) => getTokenState(token.label).cooldownUntil <= now)
+    .filter((token) => getTokenState(`${endpoint}:${token.label}`).cooldownUntil <= now)
     .sort((a, b) => {
-      const stateA = getTokenState(a.label);
-      const stateB = getTokenState(b.label);
+      const stateA = getTokenState(`${endpoint}:${a.label}`);
+      const stateB = getTokenState(`${endpoint}:${b.label}`);
       return stateA.lastUsedAt - stateB.lastUsedAt;
     });
 }
@@ -333,6 +333,7 @@ async function fetchVidiqStatsWithToken(channelId: string, token: string, tokenL
 
   const response = await fetch(url, {
     cache: "no-store",
+    signal: AbortSignal.timeout(20000),
     headers: {
       "accept": "*/*",
       "authorization": `Bearer ${token}`,
@@ -381,24 +382,51 @@ export async function getVidiqStats(channelId: string) {
   let lastError: unknown;
 
   if (tokenOrder.length === 0) {
-    throw new Error("Tat ca VidIQ token dang tam nghi do rate limit, vui long thu lai sau.");
+    throw retryError("stats");
   }
 
   for (const token of tokenOrder) {
-    const state = getTokenState(token.label);
+    const state = getTokenState(`stats:${token.label}`);
     state.lastUsedAt = Date.now();
 
     try {
       const result = await fetchVidiqStatsWithToken(channelId, token.value, token.label);
-      markTokenSuccess(token.label);
+      markTokenSuccess(`stats:${token.label}`);
       return result;
     } catch (error) {
       lastError = error;
-      markTokenFailure(token.label, error);
+      markTokenFailure(`stats:${token.label}`, error);
       console.error(`[VidIQ] Failed with ${token.label} for channel ${channelId}:`, error);
     }
   }
 
   console.error(`[VidIQ] Exhausted available token attempts for channel ${channelId}`, lastError);
-  throw new Error("Đã có lỗi xảy ra, vui lòng thử lại sau ít phút");
+  throw retryError("stats");
+}
+
+// Worker persists these deadlines so a restart cannot bypass Retry-After.
+export class VidiqRetryError extends Error {
+  retryAfterMs: number;
+  constructor(retryAfterMs: number) {
+    super("VidIQ temporarily unavailable; waiting before retrying.");
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+function retryError(endpoint: string) {
+  const tokens = getConfiguredVidiqTokens();
+  if (!tokens.length) return new Error("No VidIQ tokens configured");
+  const deadlines = tokens.map(t => getTokenState(`${endpoint}:${t.label}`).cooldownUntil);
+  return new VidiqRetryError(Math.max(60000, Math.min(...deadlines) - Date.now()));
+}
+export function restoreVidiqCooldowns(rows: { key: string; until: Date }[]) {
+  for (const row of rows) {
+    if (row.key.startsWith("vidiq:")) {
+      const state = getTokenState(row.key.slice(6));
+      state.cooldownUntil = Math.max(state.cooldownUntil, row.until.getTime());
+    }
+  }
+}
+export function vidiqCooldowns() {
+  return [...vidiqTokenStates].filter(([,state]) => state.cooldownUntil > Date.now())
+    .map(([key,state]) => ({ key: `vidiq:${key}`, until: new Date(state.cooldownUntil) }));
 }

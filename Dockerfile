@@ -22,5 +22,5 @@ RUN npm run build
 
 EXPOSE 3000
 
-# Sync the database schema and start the app after a short delay
-CMD ["sh", "-c", "sleep 10 && npx prisma db push && npm start"]
+# Apply migrations, then supervise separate production web and worker processes
+CMD ["sh", "-c", "npx prisma migrate deploy && npm run start:production"]

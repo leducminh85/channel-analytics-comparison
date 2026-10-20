@@ -35,3 +35,7 @@ export async function removeChannelFromGroup(...args: Parameters<typeof operatio
 }
 
 export type { ChannelImportPreviewStatus, ChannelImportPreviewItem, ChannelImportResultItem } from "@/lib/channelOperations";
+
+export async function getAdminUpdateProgress() {
+  return operations.getAdminUpdateProgress();
+}

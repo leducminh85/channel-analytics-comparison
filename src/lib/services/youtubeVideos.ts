@@ -41,24 +41,21 @@ export async function youtubeGet<T>(resource: string, params: Record<string, str
   throw new Error("Không thể kết nối YouTube.");
 }
 
-// Yield a page at a time: memory does not grow with the channel's entire catalog.
-export async function* fetchVideoPages(channelId: string) {
-  const channel = await youtubeGet<{ items: { contentDetails: { relatedPlaylists: { uploads?: string } } }[] }>("channels", {
-    part: "contentDetails", id: channelId,
+export async function fetchVideoPage(channelId: string, pageToken = "", savedPlaylistId?: string | null) {
+  let playlistId = savedPlaylistId;
+  if (!playlistId) {
+    const channel = await youtubeGet<{ items: { contentDetails: { relatedPlaylists: { uploads?: string } } }[] }>("channels", { part: "contentDetails", id: channelId });
+    playlistId = channel.items?.[0]?.contentDetails.relatedPlaylists.uploads;
+  }
+  if (!playlistId) throw new Error("No uploads playlist found");
+  const page = await youtubeGet<{ nextPageToken?: string; items: { contentDetails: { videoId?: string } }[] }>("playlistItems", {
+    part: "contentDetails", playlistId, maxResults: "50", ...(pageToken ? { pageToken } : {}),
   });
-  const playlistId = channel.items?.[0]?.contentDetails.relatedPlaylists.uploads;
-  if (!playlistId) throw new Error("Không tìm thấy playlist video của kênh.");
-  let pageToken = "";
-  const tokens = new Set<string>();
-  do {
-    const page = await youtubeGet<{ nextPageToken?: string; items: { contentDetails: { videoId?: string } }[] }>("playlistItems", {
-      part: "contentDetails", playlistId, maxResults: "50", ...(pageToken ? { pageToken } : {}),
-    });
-    const ids = [...new Set(page.items.map(item => item.contentDetails.videoId).filter((id): id is string => Boolean(id)))];
-    const details = ids.length ? await youtubeGet<{ items: VideoItem[] }>("videos", {
-      part: "snippet,contentDetails,statistics", id: ids.join(","), maxResults: "50",
-    }) : { items: [] };
-    yield details.items.filter(item => item.snippet.channelId === channelId).map(item => ({
+  const ids = [...new Set(page.items.map(item => item.contentDetails.videoId).filter((id): id is string => Boolean(id)))];
+  const details = ids.length ? await youtubeGet<{ items: VideoItem[] }>("videos", {
+    part: "snippet,contentDetails,statistics", id: ids.join(","), maxResults: "50",
+  }) : { items: [] };
+  const videos = details.items.filter(item => item.snippet.channelId === channelId).map(item => ({
       id: item.id,
       title: item.snippet.title,
       description: item.snippet.description || "",
@@ -68,8 +65,20 @@ export async function* fetchVideoPages(channelId: string) {
       viewCount: BigInt(item.statistics?.viewCount || "0"),
       syncedAt: new Date(),
     })).filter(video => isLongVideo(video.durationSeconds));
-    pageToken = page.nextPageToken || "";
-    if (pageToken && tokens.has(pageToken)) throw new Error("YouTube trả trang trùng lặp. Hãy thử đồng bộ lại.");
+  if (page.nextPageToken && page.nextPageToken === pageToken) throw new Error("Repeated YouTube page token");
+  return { videos, playlistId, nextPageToken: page.nextPageToken || "" };
+}
+
+export async function* fetchVideoPages(channelId: string) {
+  let pageToken = "";
+  let playlistId: string | undefined;
+  const tokens = new Set<string>();
+  do {
+    const page = await fetchVideoPage(channelId, pageToken, playlistId);
+    yield page.videos;
+    playlistId = page.playlistId;
+    pageToken = page.nextPageToken;
+    if (pageToken && tokens.has(pageToken)) throw new Error("Repeated YouTube page token");
     tokens.add(pageToken);
   } while (pageToken);
 }

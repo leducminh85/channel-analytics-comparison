@@ -5,19 +5,16 @@ import { getVidiqStats } from "@/lib/services/vidiq";
 import { authOptions } from "@/lib/auth";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
+import { persistVidiqStats } from "@/lib/services/persistStats";
+import { enqueueUpdates, getUpdateProgress } from "@/lib/updateQueue";
 import { getSessionUserId, requireGroupAccess } from "@/lib/groupAccess";
 import type { Prisma } from "@prisma/client";
 import { scheduleVideoSync } from "@/lib/services/videoSync";
 
 const CHANNEL_IMPORT_BATCH_DELAY_MS = 3000;
-const CHANNEL_ADMIN_UPDATE_BATCH_DELAY_MS = 60 * 1000;
-const CHANNEL_ADMIN_UPDATE_BATCH_JITTER_MS = 30 * 1000;
-const CHANNEL_UPDATE_DATE_TIME_ZONE = process.env.CHANNEL_UPDATE_DATE_TIME_ZONE ?? "Asia/Ho_Chi_Minh";
 const ADMIN_CHANNELS_PAGE_SIZE = 25;
 
 type ChannelWriteClient = Pick<Prisma.TransactionClient, "channel" | "dailyStat" | "groupChannel" | "monthlyStat">;
-type ChannelUpdateStatus = "SUCCESS" | "YOUTUBE_FAILED" | "VIDIQ_FAILED";
 
 function isTechnicalErrorMessage(message: string) {
   const patterns = [
@@ -44,45 +41,6 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getAdminBatchDelayMs() {
-  return CHANNEL_ADMIN_UPDATE_BATCH_DELAY_MS + Math.floor(Math.random() * CHANNEL_ADMIN_UPDATE_BATCH_JITTER_MS);
-}
-
-function getDateKey(date: Date, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
-  const year = parts.find((part) => part.type === "year")?.value;
-  const month = parts.find((part) => part.type === "month")?.value;
-  const day = parts.find((part) => part.type === "day")?.value;
-
-  return `${year}-${month}-${day}`;
-}
-
-function getChannelUpdateDateKey(date: Date) {
-  try {
-    return getDateKey(date, CHANNEL_UPDATE_DATE_TIME_ZONE);
-  } catch {
-    return getDateKey(date, "UTC");
-  }
-}
-
-function wasUpdatedToday(updatedAt: Date) {
-  return getChannelUpdateDateKey(updatedAt) === getChannelUpdateDateKey(new Date());
-}
-
-function wasFullyUpdatedToday(channel: {
-  updatedAt: Date;
-  youtubeUpdatedAt?: Date | null;
-  vidiqUpdatedAt?: Date | null;
-}) {
-  const youtubeUpdatedAt = channel.youtubeUpdatedAt ?? channel.updatedAt;
-  return wasUpdatedToday(youtubeUpdatedAt) && Boolean(channel.vidiqUpdatedAt && wasUpdatedToday(channel.vidiqUpdatedAt));
 }
 
 function getErrorLog(error: unknown) {
@@ -264,184 +222,6 @@ async function linkChannelToGroup(channelId: string, groupId: string, db: Channe
       channelId,
     },
   });
-}
-
-async function persistVidiqStats(
-  db: ChannelWriteClient,
-  channelId: string,
-  vidiqData: Awaited<ReturnType<typeof getVidiqStats>>
-) {
-  for (const stat of vidiqData.dailyStats) {
-    await db.dailyStat.upsert({
-      where: {
-        channelId_date_str: {
-          channelId,
-          date_str: String(stat.date_str),
-        },
-      },
-      update: {
-        views: stat.views,
-        views_change: stat.views_change,
-        subscribers: stat.subscribers,
-        subscribers_change: stat.subscribers_change,
-      },
-      create: {
-        channelId,
-        date_str: String(stat.date_str),
-        views: stat.views,
-        views_change: stat.views_change,
-        subscribers: stat.subscribers,
-        subscribers_change: stat.subscribers_change,
-      },
-    });
-  }
-
-  for (const monthlyStat of vidiqData.monthlyStats) {
-    await db.monthlyStat.upsert({
-      where: {
-        channelId_month: {
-          channelId,
-          month: monthlyStat.month,
-        },
-      },
-      update: {
-        views_gained: monthlyStat.views_gained,
-        total_views: monthlyStat.total_views_at_end,
-        subscribers: monthlyStat.subscribers,
-        subscribers_change: monthlyStat.subscribers_change,
-      },
-      create: {
-        channelId,
-        month: monthlyStat.month,
-        views_gained: monthlyStat.views_gained,
-        total_views: monthlyStat.total_views_at_end,
-        subscribers: monthlyStat.subscribers,
-        subscribers_change: monthlyStat.subscribers_change,
-      },
-    });
-  }
-}
-
-async function recordChannelUpdateFailure(channelId: string, attemptedAt: Date, status: Exclude<ChannelUpdateStatus, "SUCCESS">) {
-  await prisma.$executeRaw`
-    UPDATE "channels"
-    SET "lastUpdateAttemptAt" = ${attemptedAt},
-        "lastUpdateStatus" = ${status}
-    WHERE "id" = ${channelId}
-  `;
-}
-
-async function revalidateChannelUsage(channelId: string) {
-  const groupLinks = await prisma.groupChannel.findMany({
-    where: { channelId },
-    select: { groupId: true },
-  });
-
-  revalidatePath("/admin");
-  revalidatePath("/dashboard");
-  for (const link of groupLinks) {
-    revalidatePath(`/group/${link.groupId}`);
-  }
-}
-
-async function refreshChannelData(channel: {
-  id: string;
-  channel_id: string;
-  channel_url: string;
-  views30Days: bigint;
-  updatedAt: Date;
-  youtubeUpdatedAt?: Date | null;
-  vidiqUpdatedAt?: Date | null;
-}, syncVideos = true, invalidate = true) {
-  const attemptedAt = new Date();
-  let youtubeStats: Awaited<ReturnType<typeof getChannelStats>>;
-
-  try {
-    youtubeStats = await getChannelStats(channel.channel_id);
-  } catch (youtubeError) {
-    await recordChannelUpdateFailure(channel.id, attemptedAt, "YOUTUBE_FAILED");
-    throw youtubeError;
-  }
-
-  if (syncVideos) await scheduleVideoSync(channel.id);
-
-  let vidiqData: Awaited<ReturnType<typeof getVidiqStats>> | null = null;
-  const shouldFetchVidiq = !channel.vidiqUpdatedAt || !wasUpdatedToday(channel.vidiqUpdatedAt);
-
-  if (shouldFetchVidiq) {
-    try {
-      vidiqData = await getVidiqStats(channel.channel_id);
-    } catch (vidiqError) {
-      console.error("VidIQ fetch failed while refreshing channel:", vidiqError);
-
-      const updatedChannel = await prisma.channel.update({
-        where: { id: channel.id },
-        data: {
-          title: youtubeStats.title,
-          logo_url: youtubeStats.logo_url,
-          subscriberCount: youtubeStats.subscriberCount,
-          videoCount: youtubeStats.videoCount,
-          viewCount: youtubeStats.viewCount,
-          youtubeUpdatedAt: attemptedAt,
-          lastUpdateAttemptAt: attemptedAt,
-          lastUpdateStatus: "VIDIQ_FAILED",
-          updatedAt: channel.updatedAt,
-        },
-        include: {
-          _count: {
-            select: { groups: true },
-          },
-        },
-      });
-
-      if (invalidate) await revalidateChannelUsage(channel.id);
-
-      return {
-        channel: serializeAdminChannel(updatedChannel),
-        skipped: false,
-        warning: "Đã cập nhật dữ liệu YouTube. VidIQ chưa trả dữ liệu tăng trưởng, hệ thống giữ nguyên số liệu cũ.",
-      };
-    }
-  }
-
-  const vidiqSucceededOrAlreadyFresh = Boolean(vidiqData || !shouldFetchVidiq);
-  const updatedChannel = await prisma.$transaction(async (tx) => {
-    const updated = await tx.channel.update({
-      where: { id: channel.id },
-      data: {
-        title: youtubeStats.title,
-        logo_url: youtubeStats.logo_url,
-        subscriberCount: youtubeStats.subscriberCount,
-        videoCount: youtubeStats.videoCount,
-        viewCount: youtubeStats.viewCount,
-        views30Days: vidiqData?.views30Days ?? channel.views30Days,
-        youtubeUpdatedAt: attemptedAt,
-        vidiqUpdatedAt: vidiqData ? attemptedAt : channel.vidiqUpdatedAt,
-        lastUpdateAttemptAt: attemptedAt,
-        lastUpdateStatus: vidiqSucceededOrAlreadyFresh ? "SUCCESS" : "VIDIQ_FAILED",
-        updatedAt: vidiqSucceededOrAlreadyFresh ? attemptedAt : channel.updatedAt,
-      },
-      include: {
-        _count: {
-          select: { groups: true },
-        },
-      },
-    });
-
-    if (vidiqData) {
-      await persistVidiqStats(tx, channel.id, vidiqData);
-    }
-
-    return updated;
-  });
-
-  if (invalidate) await revalidateChannelUsage(channel.id);
-
-  return {
-    channel: serializeAdminChannel(updatedChannel),
-    skipped: false,
-    warning: undefined,
-  };
 }
 
 /**
@@ -725,112 +505,19 @@ export async function getAdminChannels(options?: { cursor?: AdminChannelsCursor 
 
 export async function updateAdminChannel(channelId: string) {
   await checkAdmin();
-
-  const channel = await prisma.channel.findUnique({
-    where: { id: channelId },
-    include: {
-      _count: {
-        select: { groups: true },
-      },
-    },
-  });
-
-  if (!channel) {
-    throw new Error("Không tìm thấy kênh trong hệ thống");
-  }
-
-  if (wasFullyUpdatedToday(channel)) {
-    await scheduleVideoSync(channel.id);
-    return {
-      channel: serializeAdminChannel(channel),
-      skipped: true,
-      warning: undefined,
-    };
-  }
-
-  return refreshChannelData(channel);
+  const channel = await prisma.channel.findUniqueOrThrow({ where: { id: channelId }, include: { _count: { select: { groups: true } } } });
+  await enqueueUpdates("MANUAL", [channelId]);
+  return { channel: serializeAdminChannel(channel), skipped: false, warning: undefined, queued: true };
 }
 
 export async function updateAllAdminChannels() {
   await checkAdmin();
-  return runAllChannelUpdates();
+  return enqueueUpdates("MANUAL");
 }
 
-// Internal service only: never re-export as a Server Action.
-export async function runAllChannelUpdates(scheduled = false) {
-
-  const channels = await prisma.channel.findMany({
-    select: {
-      id: true,
-      channel_id: true,
-      channel_url: true,
-      title: true,
-      views30Days: true,
-      updatedAt: true,
-      youtubeUpdatedAt: true,
-      vidiqUpdatedAt: true,
-    },
-    orderBy: {
-      updatedAt: "asc",
-    },
-  });
-
-  let updated = 0;
-  let skipped = 0;
-  let attempted = 0;
-  const failed: Array<{ channelId: string; title: string; message: string }> = [];
-
-  const videoChannelIds: string[] = [];
-  // One callback, one video worker at a time: do not flood the DB pool/API.
-  const syncVideos = async () => {
-    for (const channelId of videoChannelIds) {
-      try {
-        await scheduleVideoSync(channelId, false);
-      } catch (error) {
-        console.error("[Admin video sync]", channelId, error);
-      }
-    }
-  };
-  if (!scheduled) after(syncVideos);
-
-  for (const channel of channels) {
-    try {
-      if (wasFullyUpdatedToday(channel)) {
-        videoChannelIds.push(channel.id);
-        skipped += 1;
-        continue;
-      }
-      if (attempted > 0) await delay(getAdminBatchDelayMs());
-      attempted += 1;
-      const result = await refreshChannelData(channel, false, !scheduled);
-      videoChannelIds.push(channel.id);
-      if (result.warning) {
-        failed.push({ channelId: channel.id, title: channel.title, message: result.warning });
-      } else {
-        updated += 1;
-      }
-    } catch (error: unknown) {
-      failed.push({
-        channelId: channel.id,
-        title: channel.title,
-        message: getErrorMessage(error, "Không thể cập nhật kênh"),
-      });
-    }
-  }
-
-  if (scheduled) {
-    await syncVideos();
-  } else {
-    revalidatePath("/admin");
-    revalidatePath("/dashboard");
-  }
-
-  return {
-    total: channels.length,
-    updated,
-    skipped,
-    failed,
-  };
+export async function getAdminUpdateProgress() {
+  await checkAdmin();
+  return getUpdateProgress();
 }
 
 export async function deleteAdminChannel(channelId: string) {

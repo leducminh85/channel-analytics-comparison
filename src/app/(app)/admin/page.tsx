@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
+import UpdateQueueStatus from "@/components/UpdateQueueStatus";
 
 interface AdminUser {
   id: string;
@@ -285,7 +286,7 @@ export default function AdminPage() {
       );
       setToast({
         type: result.warning ? "error" : "success",
-        text: result.skipped
+        text: result.queued ? "Đã đưa kênh vào hàng đợi cập nhật." : result.skipped
           ? `Kênh ${result.channel.title} đã được cập nhật hôm nay, bỏ qua.`
           : result.warning || `Đã cập nhật kênh ${result.channel.title}`,
       });
@@ -312,23 +313,9 @@ export default function AdminPage() {
       if (channelsExpanded) {
         await fetchChannels({ reset: true });
       }
-      const skippedText =
-        result.skipped > 0 ? `, bỏ qua ${result.skipped} kênh đã cập nhật hôm nay` : "";
-      const summaryText = `Đã cập nhật ${result.updated}/${result.total} kênh${skippedText}`;
-
-      if (result.failed.length > 0) {
-        const failedText = result.failed
-          .slice(0, 3)
-          .map((item) => `${item.title}: ${item.message}`)
-          .join("; ");
-        const suffix = result.failed.length > 3 ? `; và ${result.failed.length - 3} kênh khác` : "";
-        setToast({
-          type: "error",
-          text: `${summaryText}. Lỗi: ${failedText}${suffix}`,
-        });
-      } else {
-        setToast({ type: "success", text: summaryText });
-      }
+      setToast({ type: "success", text: result.joined
+        ? "Yêu cầu đã được gộp vào đợt cập nhật đang chạy. Có thể đóng trang này."
+        : "Đã đưa toàn bộ kênh vào hàng đợi. Worker sẽ xử lý; có thể đóng trang này." });
     } catch (error: unknown) {
       setToast({ type: "error", text: getErrorMessage(error, "Không thể cập nhật toàn bộ kênh") });
     } finally {
@@ -402,6 +389,7 @@ export default function AdminPage() {
         </button>
       </div>
 
+      <UpdateQueueStatus />
       {toast && (
         <div className="fixed right-4 top-4 z-[70] w-[calc(100vw-2rem)] max-w-md">
           <div
