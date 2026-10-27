@@ -29,7 +29,7 @@ async function main() {
     while (!stopping) {
       const day = dueUpdateDay();
       if (day && process.env.DAILY_UPDATES_ENABLED !== "false") await enqueueUpdates("DAILY", undefined, day);
-      const job = await prisma.updateJob.findFirst({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
+      const job = await prisma.updateJob.findFirst({ where: { status: { in: ["QUEUED", "RUNNING"] } }, orderBy: { createdAt: "asc" } });
       if (job) {
         await prisma.updateJob.update({ where: { id: job.id }, data: { status: "RUNNING" } });
         const task = await prisma.updateTask.findFirst({ where: { jobId: job.id, status: "QUEUED", availableAt: { lte: new Date() } }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }] });

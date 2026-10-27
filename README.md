@@ -332,7 +332,7 @@ npm run start:production -- --port 3001
 For an existing database previously managed with `prisma db push`, baseline its
 migration history before using `migrate deploy`. Never reset an existing database.
 The production launcher supervises two independent processes and restarts either
-one after a crash. Alternatively run `npm start -- --port 3001` and `npm run worker`
+one after a crash. `npm start` also launches both processes. Alternatively run `npm run start:web -- --port 3001` and `npm run worker`
 under your process manager. Docker starts the same production launcher.
 Keep the host and PostgreSQL running; auto-start after an OS reboot requires your
 host's service manager or Docker's restart policy.
@@ -341,7 +341,9 @@ The worker schedules **Update all** at 03:00 Asia/Ho_Chi_Minh (UTC+7), with a
 current-day catch-up after a late start. Set `DAILY_UPDATES_ENABLED=false` to disable
 only the daily schedule; manually queued requests still run.
 
-Manual, single-channel, video and daily requests use one persistent active job.
+Manual, single-channel and video requests join the oldest active job. Each daily
+request creates a separate persistent job with fresh tasks, so a multi-day batch
+cannot swallow the next day's update. The worker processes jobs oldest first.
 A PostgreSQL transaction lock serializes enqueue/finalization; a separate session
 advisory lock allows only one worker to process jobs, including across calendar
 days. If another worker starts it waits for ownership. Losing the lock connection

@@ -415,6 +415,14 @@ export default function ChannelVideoLibrary({ channels, groupId, canEdit = false
       <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Film size={19} className="text-indigo-500" />Thư viện video</h2>
       <div className="flex flex-wrap items-center gap-2">
         {!collapsed && <>
+      <div role="group" aria-label="Sắp xếp video" className="flex gap-1 rounded-xl bg-slate-100 p-1">
+        {([
+          ["breakout", "Điểm đột biến cao nhất", TrendingUp],
+          ["newest", "Mới nhất", ArrowDownWideNarrow],
+          ["oldest", "Cũ nhất", ArrowUpWideNarrow],
+          ["views", "Phổ biến nhất (lượt xem)", ChartNoAxesColumnIncreasing],
+        ] as const).filter(([value]) => value !== "breakout" || breakoutOnly).map(([value, label, Icon]) => <button key={value} title={label} aria-label={label} aria-pressed={sort === value} onClick={() => setSort(value)} className={`flex h-10 w-10 items-center justify-center rounded-lg transition focus-visible:outline-indigo-500 ${sort === value ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}><Icon size={19} aria-hidden="true" /></button>)}
+      </div>
         <div role="group" aria-label="Lọc video" className="flex gap-1 rounded-xl bg-slate-100 p-1">
           <button title="Video đột biến (điểm > 2)" aria-label="Video đột biến" aria-pressed={breakoutOnly} onClick={() => {
             setBreakoutOnly(!breakoutOnly);
@@ -422,14 +430,6 @@ export default function ChannelVideoLibrary({ channels, groupId, canEdit = false
           }} className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${breakoutOnly ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-blue-600"}`}><Zap size={19} /></button>
           <button title={startDate || endDate ? `Ngày đăng: ${startDate || "Không giới hạn"} → ${endDate || "Không giới hạn"} (GMT+7)` : "Lọc ngày đăng (GMT+7)"} aria-label="Lọc ngày đăng" aria-expanded={datesOpen} aria-controls={datePanelId} aria-haspopup="dialog" ref={dateButtonRef} onClick={toggleDatePopup} className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${startDate || endDate ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:text-indigo-600"}`}><CalendarRange size={19} /></button>
         </div>
-      <div role="group" aria-label="Sắp xếp video" className="flex gap-1 rounded-xl bg-slate-100 p-1">
-        {([
-          ["newest", "Mới nhất", ArrowDownWideNarrow],
-          ["oldest", "Cũ nhất", ArrowUpWideNarrow],
-          ["views", "Phổ biến nhất (lượt xem)", ChartNoAxesColumnIncreasing],
-          ["breakout", "Điểm đột biến cao nhất", TrendingUp],
-        ] as const).filter(([value]) => value !== "breakout" || breakoutOnly).map(([value, label, Icon]) => <button key={value} title={label} aria-label={label} aria-pressed={sort === value} onClick={() => setSort(value)} className={`flex h-10 w-10 items-center justify-center rounded-lg transition focus-visible:outline-indigo-500 ${sort === value ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}><Icon size={19} aria-hidden="true" /></button>)}
-      </div>
         <button ref={fullscreenButtonRef} aria-label={fullscreen ? "Thu nhỏ thư viện" : "Mở rộng thư viện"} title={fullscreen ? "Thu nhỏ" : "Mở rộng"} onClick={() => { datePopupRef.current?.hidePopover(); toggleFullscreen(); }} className={`${buttonClass} !h-9 !w-9 !p-0`}>{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>
         </>}
         <button aria-label={collapsed ? "Hiện thư viện video" : "Ẩn thư viện video"} title={collapsed ? "Hiện thư viện" : "Ẩn thư viện"} aria-expanded={!collapsed} aria-controls={libraryBodyId} onClick={() => { datePopupRef.current?.hidePopover(); if (fullscreen) setFullscreen(false); setCollapsed(value => !value); }} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">{collapsed ? <Eye size={16} /> : <EyeOff size={16} />}</button>

@@ -30,12 +30,22 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     const batches = await Promise.all(Array.from({ length: 6 }, (_,i) => enqueueUpdates(i % 2 ? 'MANUAL' : 'DAILY', undefined, i % 2 ? undefined : '2026-10-19')));
     assert.equal(new Set(batches.map(x => x.jobId)).size, 1);
     assert.equal(await prisma.updateTask.count(), 1);
-    assert.equal((await enqueueUpdates('DAILY', undefined, '2026-10-20')).jobId, batches[0].jobId);
+    const nextDay = await enqueueUpdates('DAILY', undefined, '2026-10-20');
+    assert.notEqual(nextDay.jobId, batches[0].jobId);
+    assert.equal((await enqueueUpdates('DAILY', undefined, '2026-10-20')).jobId, nextDay.jobId);
+    assert.equal(await prisma.updateTask.count({ where: { jobId: nextDay.jobId, statsComplete: false, status: 'QUEUED' } }), 1);
+    assert.equal((await enqueueUpdates('MANUAL')).jobId, batches[0].jobId);
+    // Keep processor checks below scoped to the first batch.
+    await prisma.updateJob.delete({ where: { id: nextDay.jobId } });
     const jobId = batches[0].jobId;
     let task = await prisma.updateTask.findFirstOrThrow();
     await processUpdateTask(task);
     task = await prisma.updateTask.findFirstOrThrow();
     assert.equal(task.stage, 'VIDEOS');
+    const laterDay = await enqueueUpdates('DAILY', undefined, '2026-10-21');
+    assert.notEqual(laterDay.jobId, jobId);
+    assert.equal((await prisma.updateTask.findFirstOrThrow({ where: { jobId: laterDay.jobId } })).statsComplete, false);
+    await prisma.updateJob.delete({ where: { id: laterDay.jobId } });
     const youtube = require('../.worker/lib/services/youtubeVideos.js');
     const vidiq = require('../.worker/lib/services/vidiq.js');
     youtube.fetchVideoPage = async (_id, token) => ({ playlistId: 'uploads', nextPageToken: token ? '' : 'page2', videos: [{ id: token ? 'video-b' : 'video-a', title: 'Video', description: '', durationSeconds: 300, viewCount: 42n, syncedAt: new Date() }] });

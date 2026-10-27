@@ -4,7 +4,7 @@ import prisma from "./prisma";
 export const ENQUEUE_LOCK = 430030;
 export const WORKER_LOCK = 430031;
 
-// All entry points use the same transaction lock and the same active batch.
+// Serialize enqueueing; each daily run needs fresh tasks even if yesterday is still running.
 export async function enqueueUpdates(source: string, channelIds?: string[], day?: string, videosOnly = false) {
   return prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${ENQUEUE_LOCK})`;
@@ -12,7 +12,9 @@ export async function enqueueUpdates(source: string, channelIds?: string[], day?
       const scheduled = await tx.updateSchedule.findUnique({ where: { day } });
       if (scheduled) return { jobId: scheduled.jobId, joined: true };
     }
-    let job = await tx.updateJob.findFirst({ where: { status: { in: ["QUEUED", "RUNNING"] } } });
+    let job = day ? null : await tx.updateJob.findFirst({
+      where: { status: { in: ["QUEUED", "RUNNING"] } }, orderBy: { createdAt: "asc" },
+    });
     const joined = Boolean(job);
     if (!job) job = await tx.updateJob.create({ data: { id: randomUUID(), source } });
     const channels = await tx.channel.findMany({ where: channelIds ? { id: { in: channelIds } } : {}, select: { id: true } });
@@ -29,7 +31,10 @@ export async function enqueueUpdates(source: string, channelIds?: string[], day?
 }
 
 export async function getUpdateProgress() {
-  const job = await prisma.updateJob.findFirst({ orderBy: { createdAt: "desc" }, include: { tasks: true } });
+  const job = await prisma.updateJob.findFirst({
+    where: { status: { in: ["QUEUED", "RUNNING"] } },
+    orderBy: { createdAt: "asc" }, include: { tasks: true },
+  }) ?? await prisma.updateJob.findFirst({ orderBy: { createdAt: "desc" }, include: { tasks: true } });
   if (!job) return null;
   const counts = { total: job.tasks.length, completed: 0, failed: 0, pending: 0 };
   for (const task of job.tasks) {
