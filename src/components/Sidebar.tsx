@@ -4,17 +4,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
-  GitCompareArrows,
   LogOut,
   ChevronRight,
   CirclePlay,
   Shield,
   PanelLeftClose,
 } from "lucide-react";
-import type { LucideIcon } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
-import * as LucideIcons from "lucide-react";
-import { ICON_COLORS } from "@/lib/iconMap";
+import { getGroupVisual } from "@/lib/groupTheme";
 
 interface CompareGroup {
   id: string;
@@ -46,108 +43,136 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col bg-sidebar-bg text-sidebar-fg">
-      {/* Logo */}
-      <div className="flex items-center gap-3 border-b border-white/10 px-5 py-5">
-        <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-sidebar-accent">
+    <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-[#E5EAF4] bg-white text-[#20263A] shadow-[2px_0_12px_rgba(32,38,58,0.03)]">
+      {/* Brand Header */}
+      <div className="flex items-center gap-3 border-b border-[#E5EAF4] px-5 py-4">
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#7357FF] to-[#927BFF] shadow-sm shadow-[#7357FF]/20">
           <CirclePlay className="h-5 w-5 text-white" />
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="text-base font-bold tracking-tight text-white">
+          <h1 className="text-sm font-bold tracking-tight text-[#20263A]">
             Channel Compare
           </h1>
-          <p className="text-[11px] text-slate-400">Youtube Analytics</p>
+          <p className="text-[11px] font-medium text-[#667085]">YouTube Analytics</p>
         </div>
         {onToggle && (
           <button
             type="button"
             onClick={onToggle}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-slate-400 transition-colors hover:bg-white/5 hover:text-white"
-            title="Ẩn sidebar"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#667085] transition-colors hover:bg-[#F1F4FF] hover:text-[#7357FF]"
+            title="Thu gọn sidebar"
+            aria-label="Thu gọn sidebar"
           >
             <PanelLeftClose className="h-4 w-4" />
           </button>
         )}
       </div>
 
-      {/* Navigation */}
+      {/* Main Navigation */}
       <nav className="flex-1 overflow-y-auto px-3 py-4">
         {/* Dashboard Link */}
         <Link
           href="/dashboard"
-          className={`group mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+          className={`group mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
             pathname === "/dashboard"
-              ? "bg-sidebar-accent text-white shadow-lg shadow-indigo-500/20"
-              : "text-slate-300 hover:bg-white/5 hover:text-white"
+              ? "bg-[#EEE9FF] text-[#7357FF] font-semibold shadow-xs"
+              : "text-[#667085] hover:bg-[#F7F9FF] hover:text-[#20263A]"
           }`}
         >
-          <LayoutDashboard className="h-[18px] w-[18px]" />
+          <LayoutDashboard
+            className={`h-[18px] w-[18px] transition-colors ${
+              pathname === "/dashboard" ? "text-[#7357FF]" : "text-[#667085] group-hover:text-[#20263A]"
+            }`}
+          />
           Dashboard
         </Link>
 
         {isAdmin && (
           <Link
             href="/admin"
-            className={`group mb-1 flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+            className={`group mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
               pathname === "/admin"
-                ? "bg-sidebar-accent text-white shadow-lg shadow-indigo-500/20"
-                : "text-slate-300 hover:bg-white/5 hover:text-white"
+                ? "bg-[#EEE9FF] text-[#7357FF] font-semibold shadow-xs"
+                : "text-[#667085] hover:bg-[#F7F9FF] hover:text-[#20263A]"
             }`}
           >
-            <Shield className="h-[18px] w-[18px]" />
+            <Shield
+              className={`h-[18px] w-[18px] transition-colors ${
+                pathname === "/admin" ? "text-[#7357FF]" : "text-[#667085] group-hover:text-[#20263A]"
+              }`}
+            />
             Quản trị viên
           </Link>
         )}
 
         {/* Groups Section */}
-        <div className="mt-6">
-          <p className="mb-2 px-3 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-            Nhóm so sánh
-          </p>
-          <div className="space-y-0.5">
+        <div className="mt-5">
+          <div className="flex items-center justify-between px-3 mb-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#8A94A6]">
+              Nhóm so sánh
+            </p>
+            <span className="rounded-full bg-[#F1F4FF] px-2 py-0.5 text-[10px] font-bold text-[#667085]">
+              {groups.length}
+            </span>
+          </div>
+
+          <div className="max-h-[calc(100vh-270px)] space-y-1 overflow-y-auto pr-1">
             {groups.length === 0 && (
-              <p className="px-3 py-2 text-xs text-slate-500 italic">
+              <p className="px-3 py-3 text-xs italic text-[#8A94A6]">
                 Chưa có nhóm nào
               </p>
             )}
+
             {groups.map((group) => {
               const isActive = pathname === `/group/${group.id}`;
-              const accessLabel = group.accessRole === "OWNER" || !group.accessRole ? "Chủ" : "Chia sẻ";
-              const accessClass =
-                group.accessRole === "OWNER" || !group.accessRole
-                  ? "bg-white/10 text-slate-300"
-                  : "bg-emerald-500/15 text-emerald-200";
-              
-              // Resolve dynamic icon
-              const iconName = group.icon as keyof typeof LucideIcons | undefined;
-              const DynamicIcon: LucideIcon =
-                iconName && LucideIcons[iconName]
-                  ? (LucideIcons[iconName] as LucideIcon)
-                  : GitCompareArrows;
-              const gradientClass = group.icon && ICON_COLORS[group.icon] 
-                ? ICON_COLORS[group.icon] 
-                : "from-indigo-500 to-violet-500";
+              const isOwner = group.accessRole === "OWNER" || !group.accessRole;
+              const accessLabel = isOwner ? "Chủ" : "Chia sẻ";
+
+              // Visual icon & color
+              const { Icon, gradient, palette } = getGroupVisual(group);
 
               return (
                 <Link
                   key={group.id}
                   href={`/group/${group.id}`}
-                  className={`group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-all duration-150 ${
+                  className={`group relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition-all duration-150 ${
                     isActive
-                      ? "bg-white/10 text-white font-medium"
-                      : "text-slate-400 hover:bg-white/5 hover:text-slate-200"
+                      ? "bg-[#EEE9FF] font-semibold text-[#7357FF]"
+                      : "text-[#475467] hover:bg-[#F7F9FF] hover:text-[#20263A]"
                   }`}
                 >
-                  <div className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-gradient-to-br ${gradientClass} shadow-sm opacity-80 group-hover:opacity-100`}>
-                    <DynamicIcon className="h-3.5 w-3.5 text-white" />
+                  {/* Active vertical pill indicator */}
+                  {isActive && (
+                    <span className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#7357FF]" />
+                  )}
+
+                  {/* Group colored icon: 28px */}
+                  <div
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br ${gradient} text-white shadow-xs transition-transform duration-150 group-hover:scale-105`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
                   </div>
-                  <span className="min-w-0 flex-1 truncate">{group.name}</span>
-                  <span className={`rounded-full px-1.5 py-0.5 text-[9px] font-semibold uppercase ${accessClass}`}>
+
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                    {group.name}
+                  </span>
+
+                  {/* Access role badge */}
+                  <span
+                    className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-semibold ${
+                      isOwner
+                        ? "bg-[#F1F4FF] text-[#667085]"
+                        : "bg-emerald-50 text-emerald-700 font-semibold"
+                    }`}
+                  >
                     {accessLabel}
                   </span>
+
                   <ChevronRight
-                    className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${
-                      isActive ? "opacity-100" : "opacity-0 group-hover:opacity-50"
+                    className={`h-3.5 w-3.5 shrink-0 transition-all ${
+                      isActive
+                        ? "text-[#7357FF] opacity-100"
+                        : "text-[#98A2B3] opacity-0 group-hover:opacity-100"
                     }`}
                   />
                 </Link>
@@ -157,16 +182,27 @@ export default function Sidebar({
         </div>
       </nav>
 
-      {/* Sign Out */}
-      <div className="border-t border-white/10 p-3">
-        <button
-          type="button"
-          onClick={handleSignOut}
-          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-slate-400 transition-colors hover:bg-white/5 hover:text-red-400"
-        >
-          <LogOut className="h-[18px] w-[18px]" />
-          Đăng xuất
-        </button>
+      {/* User Session & Sign Out */}
+      <div className="border-t border-[#E5EAF4] p-3">
+        <div className="flex items-center justify-between rounded-xl bg-[#F7F9FF] p-2.5">
+          <div className="min-w-0 flex-1 pr-2">
+            <p className="truncate text-xs font-semibold text-[#20263A]">
+              {session?.user?.name || "Người dùng"}
+            </p>
+            <p className="truncate text-[11px] text-[#667085]">
+              {session?.user?.email}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={handleSignOut}
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#667085] transition-colors hover:bg-rose-50 hover:text-rose-600"
+            title="Đăng xuất"
+            aria-label="Đăng xuất"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </div>
     </aside>
   );

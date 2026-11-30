@@ -118,6 +118,7 @@ model Channel {
   groups              GroupChannel[]
   videos              ChannelVideo[]
   videoSync           ChannelVideoSync?
+  topicTask           TopicTask?
 
   @@map("channels")
 }
@@ -139,11 +140,19 @@ model ChannelVideo {
   captionStatus    String   @default("PENDING")
   captionError     String?
   captionCheckedAt DateTime?
+  topicStatus      String   @default("PENDING") // PENDING | DONE | NO_CAPTION | ERROR
+  topicSource      String?  // CAPTION | TITLE
+  topicModel       String?
+  topicError       String?
+  topicAttempts    Int      @default(0)
+  topicAnalyzedAt  DateTime?
   syncedAt         DateTime @default(now())
   channel          Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  topicTags        VideoTopicTag[]
 
   @@index([channelId, publishedAt, id])
   @@index([channelId, viewCount, id])
+  @@index([channelId, topicStatus])
   @@map("channel_videos")
 }
 
@@ -256,4 +265,32 @@ model ApiCooldown {
   key String @id
   until DateTime
   @@map("api_cooldowns")
+}
+
+// AI topic tags extracted from the first ~2000 caption words of a video.
+model VideoTopicTag {
+  videoId  String
+  category String // LOCATION | RELATIONSHIP | CONFLICT
+  tag      String
+  video    ChannelVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, category, tag])
+  @@index([category, tag])
+  @@map("video_topic_tags")
+}
+
+// One topic-analysis queue entry per channel; the worker keeps tagging new videos once requested.
+model TopicTask {
+  channelId   String    @id
+  status      String    @default("QUEUED") // QUEUED | RUNNING | DONE | PAUSED
+  requestedAt DateTime  @default(now())
+  availableAt DateTime  @default(now())
+  heartbeatAt DateTime?
+  completedAt DateTime?
+  processed   Int       @default(0)
+  error       String?
+  channel     Channel   @relation(fields: [channelId], references: [id], onDelete: Cascade)
+
+  @@index([status, availableAt])
+  @@map("topic_tasks")
 }

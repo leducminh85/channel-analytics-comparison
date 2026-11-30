@@ -88,20 +88,20 @@ export default function CompareGroupChatbot({ groupId }: CompareGroupChatbotProp
         <button
           type="button"
           onClick={() => setIsOpen(true)}
-          className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-slate-900 text-white shadow-lg transition-colors hover:bg-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+          className="inline-flex h-12 w-12 items-center justify-center rounded-full bg-[#7357FF] text-white shadow-lg shadow-[#7357FF]/30 transition-all hover:bg-[#6344EE] hover:scale-105 focus:outline-none focus:ring-2 focus:ring-[#7357FF] focus:ring-offset-2"
           aria-label="Mở trợ lý phân tích nhóm"
         >
           <MessageCircle className="h-5 w-5" />
         </button>
       ) : (
-        <section className="flex h-[min(560px,calc(100vh-2.5rem))] w-[min(calc(100vw-2.5rem),390px)] flex-col overflow-hidden rounded-lg border border-slate-200 bg-white shadow-2xl">
-          <header className="flex items-center justify-between border-b border-slate-200 px-4 py-3">
-            <div className="flex min-w-0 items-center gap-2">
-              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-indigo-50 text-indigo-600">
+        <section className="flex h-[min(560px,calc(100vh-2.5rem))] w-[min(calc(100vw-2.5rem),390px)] flex-col overflow-hidden rounded-2xl border border-[#E5EAF4] bg-white shadow-2xl">
+          <header className="flex items-center justify-between border-b border-[#E5EAF4] px-4 py-3 bg-white">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#EEE9FF] text-[#7357FF]">
                 <Bot className="h-4 w-4" />
               </span>
               <div className="min-w-0">
-                <h2 className="truncate text-sm font-semibold text-slate-900">AI phân tích nhóm</h2>
+                <h2 className="truncate text-sm font-bold text-[#20263A]">AI phân tích nhóm</h2>
                 <p className="truncate text-xs text-slate-500">
                   {isLoading ? "Đang xử lý dữ liệu..." : "Sẵn sàng phân tích"}
                 </p>
@@ -213,7 +213,7 @@ export default function CompareGroupChatbot({ groupId }: CompareGroupChatbotProp
             <div ref={messagesEndRef} />
           </div>
 
-          <form onSubmit={handleSubmit} className="border-t border-slate-200 bg-white p-3">
+          <form onSubmit={handleSubmit} className="border-t border-[#E5EAF4] bg-white p-3">
             <div className="flex items-end gap-2">
               <textarea
                 ref={inputRef}
@@ -229,14 +229,14 @@ export default function CompareGroupChatbot({ groupId }: CompareGroupChatbotProp
                   }
                 }}
                 rows={2}
-                className="min-h-10 flex-1 resize-none rounded-md border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                className="min-h-10 flex-1 resize-none rounded-xl border border-[#E5EAF4] px-3 py-2 text-sm text-[#20263A] outline-none transition-colors placeholder:text-slate-400 focus:border-[#7357FF] focus:ring-2 focus:ring-[#7357FF]/20"
                 placeholder="Hỏi về số liệu trong nhóm này..."
               />
               {isLoading ? (
                 <button
                   type="button"
                   onClick={() => void stop()}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-slate-300 text-slate-600 transition-colors hover:bg-slate-100"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[#E5EAF4] text-[#667085] transition-colors hover:bg-slate-100"
                   aria-label="Dừng phản hồi"
                 >
                   <X className="h-4 w-4" />
@@ -245,7 +245,7 @@ export default function CompareGroupChatbot({ groupId }: CompareGroupChatbotProp
                 <button
                   type="submit"
                   disabled={!input.trim()}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-indigo-600 text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:bg-slate-300"
+                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#7357FF] text-white transition-all hover:bg-[#6344EE] disabled:cursor-not-allowed disabled:bg-slate-200"
                   aria-label="Gửi câu hỏi"
                 >
                   <Send className="h-4 w-4" />

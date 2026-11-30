@@ -42,7 +42,7 @@ export default function ActionMenu({ items }: ActionMenuProps) {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 z-[100] mt-1 w-40 origin-top-right rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+        <div className="absolute right-0 z-[100] mt-1 w-44 origin-top-right rounded-xl border border-[#E5EAF4] bg-white p-1.5 shadow-lg">
           {items.map((item, index) => (
             <button
               key={index}

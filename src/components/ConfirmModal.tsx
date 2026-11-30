@@ -46,28 +46,28 @@ export default function ConfirmModal({
         </button>
 
         <div className="flex flex-col items-center text-center">
-          <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-full ${isDestructive ? 'bg-red-50' : 'bg-indigo-50'}`}>
-            <AlertTriangle className={`h-6 w-6 ${isDestructive ? 'text-red-600' : 'text-indigo-600'}`} />
+          <div className={`mb-4 flex h-12 w-12 items-center justify-center rounded-full ${isDestructive ? 'bg-red-50 text-red-600' : 'bg-[#EEE9FF] text-[#7357FF]'}`}>
+            <AlertTriangle className="h-6 w-6" />
           </div>
           
-          <h3 className="mb-2 text-lg font-bold text-slate-900">{title}</h3>
-          <p className="mb-8 text-sm text-slate-500">{description}</p>
+          <h3 className="mb-2 text-lg font-bold text-[#20263A]">{title}</h3>
+          <p className="mb-8 text-sm text-[#667085]">{description}</p>
           
           <div className="flex w-full flex-col gap-3 sm:flex-row">
             <button
               onClick={onClose}
               disabled={isLoading}
-              className="flex-1 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="flex-1 rounded-xl border border-[#E5EAF4] bg-white px-4 py-2.5 text-sm font-semibold text-[#20263A] hover:bg-slate-50 transition-colors disabled:opacity-50"
             >
               {cancelText}
             </button>
             <button
               onClick={onConfirm}
               disabled={isLoading}
-              className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-lg transition-all disabled:opacity-50 ${
+              className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-all disabled:opacity-50 ${
                 isDestructive 
-                  ? 'bg-red-600 shadow-red-200 hover:bg-red-700' 
-                  : 'bg-indigo-600 shadow-indigo-200 hover:bg-indigo-700'
+                  ? 'bg-red-600 hover:bg-red-700 shadow-red-200' 
+                  : 'bg-[#7357FF] hover:bg-[#6344EE] shadow-purple-200'
               }`}
             >
               {isLoading ? (

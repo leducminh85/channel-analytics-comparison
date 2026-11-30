@@ -1,9 +1,20 @@
 "use client";
 
 import Image from "next/image";
-import { ChevronDown, ChevronUp, Eye, Video, Users, TrendingUp, ExternalLink, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronUp,
+  ChevronsUpDown,
+  Eye,
+  Video,
+  Users,
+  TrendingUp,
+  ExternalLink,
+  Trash2,
+  Download,
+} from "lucide-react";
 import { removeChannelFromGroup } from "@/app/actions/channelActions";
-import { useState, useTransition } from "react";
+import { useState, useTransition, useMemo } from "react";
 import ActionMenu from "./ActionMenu";
 import ConfirmModal from "./ConfirmModal";
 
@@ -20,6 +31,9 @@ interface Channel {
   dailyStats?: { date_str: string }[];
   monthlyStats?: { month: string }[];
 }
+
+type SortKey = "title" | "viewCount" | "videoCount" | "subscriberCount" | "views30Days";
+type SortDirection = "asc" | "desc" | null;
 
 function formatNumber(num: number): string {
   if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B";
@@ -39,17 +53,56 @@ function getErrorMessage(error: unknown, fallback: string) {
 export default function CompareTable({
   channels,
   groupId,
-  canEdit = true
+  canEdit = true,
 }: {
-  channels: Channel[],
-  groupId: string,
-  canEdit?: boolean
+  channels: Channel[];
+  groupId: string;
+  canEdit?: boolean;
 }) {
   const [isPending, startTransition] = useTransition();
-  const [deletingChannel, setDeletingChannel] = useState<{id: string, title: string} | null>(null);
+  const [deletingChannel, setDeletingChannel] = useState<{ id: string; title: string } | null>(null);
+  const [sortKey, setSortKey] = useState<SortKey | null>("views30Days");
+  const [sortDir, setSortDir] = useState<SortDirection>("desc");
   const [showAllChannels, setShowAllChannels] = useState(false);
-  const hasHiddenChannels = channels.length > 5;
-  const visibleChannels = hasHiddenChannels && !showAllChannels ? channels.slice(0, 5) : channels;
+
+  const handleSort = (key: SortKey) => {
+    if (sortKey !== key) {
+      setSortKey(key);
+      setSortDir("desc");
+    } else if (sortDir === "desc") {
+      setSortDir("asc");
+    } else {
+      setSortKey(null);
+      setSortDir(null);
+    }
+  };
+
+  const sortedChannels = useMemo(() => {
+    if (!sortKey || !sortDir) return channels;
+    return [...channels].sort((a, b) => {
+      let aVal: number | string;
+      let bVal: number | string;
+      if (sortKey === "title") {
+        aVal = a.title.toLowerCase();
+        bVal = b.title.toLowerCase();
+      } else {
+        aVal = a[sortKey];
+        bVal = b[sortKey];
+      }
+      if (aVal < bVal) return sortDir === "asc" ? -1 : 1;
+      if (aVal > bVal) return sortDir === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [channels, sortKey, sortDir]);
+
+  const hasHiddenChannels = channels.length > 8;
+  const visibleChannels = hasHiddenChannels && !showAllChannels ? sortedChannels.slice(0, 8) : sortedChannels;
+
+  // Best performer in views30Days
+  const best30Id = useMemo(() => {
+    if (channels.length < 2) return null;
+    return channels.reduce((best, ch) => (ch.views30Days > best.views30Days ? ch : best), channels[0]).id;
+  }, [channels]);
 
   const handleConfirmDelete = () => {
     if (!deletingChannel) return;
@@ -59,33 +112,115 @@ export default function CompareTable({
         await removeChannelFromGroup(deletingChannel.id, groupId);
         setDeletingChannel(null);
       } catch (error: unknown) {
-        alert(getErrorMessage(error, "Kh\u00f4ng th\u1ec3 x\u00f3a k\u00eanh kh\u1ecfi nh\u00f3m"));
+        alert(getErrorMessage(error, "Không thể xóa kênh khỏi nhóm"));
         setDeletingChannel(null);
       }
     });
   };
 
+  const handleExportCsv = () => {
+    const headers = ["Kênh", "YouTube URL", "Tổng Views", "Số Video", "Subscribers", "Views 30 ngày"];
+    const rows = sortedChannels.map((c) => [
+      `"${c.title.replace(/"/g, '""')}"`,
+      `"${c.channel_url}"`,
+      c.viewCount,
+      c.videoCount,
+      c.subscriberCount,
+      c.views30Days,
+    ]);
+
+    const csvContent = "\uFEFF" + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `channel-compare-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   if (channels.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-16">
-        <div className="mb-3 rounded-full bg-slate-100 p-4">
-          <Users className="h-8 w-8 text-slate-400" />
+      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white py-14 px-4 shadow-xs">
+        <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1F4FF] text-[#667085]">
+          <Users className="h-6 w-6" />
         </div>
-        <p className="text-sm font-medium text-slate-500">
-          {"Ch\u01b0a c\u00f3 k\u00eanh n\u00e0o trong nh\u00f3m"}
+        <p className="text-sm font-bold text-[#20263A]">
+          Chưa có kênh nào trong nhóm
         </p>
-        <p className="mt-1 text-xs text-slate-400">
+        <p className="mt-1 text-xs text-[#667085]">
           {canEdit
-            ? "S\u1eed d\u1ee5ng form ph\u00eda tr\u00ean \u0111\u1ec3 th\u00eam k\u00eanh Youtube"
-            : "Nh\u00f3m n\u00e0y ch\u01b0a c\u00f3 k\u00eanh n\u00e0o"}
+            ? "Bấm nút \"Thêm kênh\" ở trên để bắt đầu thêm kênh YouTube vào nhóm này"
+            : "Nhóm này chưa có kênh nào được thêm"}
         </p>
       </div>
     );
   }
 
+  function SortHeader({
+    label,
+    sortKeyName,
+    icon: Icon,
+    align = "right",
+  }: {
+    label: string;
+    sortKeyName: SortKey;
+    icon: typeof Eye;
+    align?: "left" | "right";
+  }) {
+    const isActive = sortKey === sortKeyName;
+    return (
+      <th
+        className={`whitespace-nowrap px-4 py-3 text-${align} text-[11px] font-bold uppercase tracking-wider text-[#667085]`}
+      >
+        <button
+          type="button"
+          onClick={() => handleSort(sortKeyName)}
+          className={`flex items-center gap-1.5 rounded-lg px-2 py-1 transition-colors hover:bg-[#F1F4FF] hover:text-[#20263A] ${
+            align === "right" ? "ml-auto" : "mr-auto"
+          } ${isActive ? "text-[#7357FF] font-bold" : ""}`}
+          title={`Sắp xếp theo ${label}`}
+        >
+          <Icon className="h-3.5 w-3.5" />
+          <span>{label}</span>
+          {isActive && sortDir === "desc" ? (
+            <ChevronDown className="h-3.5 w-3.5 text-[#7357FF]" />
+          ) : isActive && sortDir === "asc" ? (
+            <ChevronUp className="h-3.5 w-3.5 text-[#7357FF]" />
+          ) : (
+            <ChevronsUpDown className="h-3 w-3 text-[#CBD5E1]" />
+          )}
+        </button>
+      </th>
+    );
+  }
+
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-      <div className="overflow-x-auto overflow-y-visible pb-32 -mb-32">
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white shadow-[0_2px_8px_rgba(32,38,58,0.03)]">
+      {/* Table Top Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5EAF4] px-5 py-3.5">
+        <div className="flex items-center gap-2">
+          <Users className="h-4 w-4 text-[#7357FF]" />
+          <h2 className="text-sm font-bold text-[#20263A]">
+            Bảng so sánh tổng quan
+          </h2>
+          <span className="rounded-full bg-[#F1F4FF] px-2 py-0.5 text-xs font-semibold text-[#667085]">
+            {channels.length} kênh
+          </span>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="flex items-center gap-1.5 rounded-xl border border-[#E5EAF4] bg-white px-3 py-1.5 text-xs font-medium text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#F7F9FF] hover:text-[#7357FF]"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>Xuất CSV</span>
+        </button>
+      </div>
+
+      {/* Table Container */}
+      <div className="overflow-x-auto overflow-y-visible">
         <table className="compare-table w-full table-fixed text-sm">
           <colgroup>
             <col className={canEdit ? "w-[30%]" : "w-[32%]"} />
@@ -96,129 +231,134 @@ export default function CompareTable({
             {canEdit && <col className="w-[6%]" />}
           </colgroup>
           <thead>
-            <tr className="border-b border-slate-100 bg-slate-50/80">
-              <th className="whitespace-nowrap px-5 py-3.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-500">
-                {"K\u00eanh"}
-              </th>
-              <th className="whitespace-nowrap px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <div className="flex items-center justify-end gap-1.5">
-                  <Eye className="h-3.5 w-3.5" /> {"T\u1ed5ng Views"}
-                </div>
-              </th>
-              <th className="whitespace-nowrap px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <div className="flex items-center justify-end gap-1.5">
-                  <Video className="h-3.5 w-3.5" /> {"S\u1ed1 Video"}
-                </div>
-              </th>
-              <th className="whitespace-nowrap px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <div className="flex items-center justify-end gap-1.5">
-                  <Users className="h-3.5 w-3.5" /> Subscriber
-                </div>
-              </th>
-              <th className="whitespace-nowrap px-5 py-3.5 text-right text-xs font-semibold uppercase tracking-wider text-slate-500">
-                <div className="flex items-center justify-end gap-1.5">
-                  <TrendingUp className="h-3.5 w-3.5" /> {"Views (30 ng\u00e0y)"}
-                </div>
-              </th>
-              {canEdit && (
-                <th className="whitespace-nowrap px-5 py-3.5 text-center text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  {/* Actions */}
-                </th>
-              )}
+            <tr className="border-b border-[#E5EAF4] bg-[#F7F9FF]">
+              <SortHeader label="Kênh" sortKeyName="title" icon={Users} align="left" />
+              <SortHeader label="Tổng Views" sortKeyName="viewCount" icon={Eye} />
+              <SortHeader label="Số Video" sortKeyName="videoCount" icon={Video} />
+              <SortHeader label="Subscriber" sortKeyName="subscriberCount" icon={Users} />
+              <SortHeader label="Views (30 ngày)" sortKeyName="views30Days" icon={TrendingUp} />
+              {canEdit && <th className="w-12 px-3 py-3" />}
             </tr>
           </thead>
-          <tbody>
-            {visibleChannels.map((channel) => (
-              <tr
-                key={channel.id}
-                className="group border-b border-slate-50 transition-colors last:border-0 hover:bg-indigo-50/30"
-              >
-                <td className="px-5 py-4">
-                  <div className="flex items-center gap-3">
-                    <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-full border-2 border-slate-100">
-                      {channel.logo_url ? (
-                        <Image
-                          src={channel.logo_url}
-                          alt={channel.title}
-                          fill
-                          className="object-cover"
-                          sizes="40px"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center bg-indigo-100 text-sm font-bold text-indigo-600">
-                          {channel.title.charAt(0)}
+          <tbody className="divide-y divide-[#F1F4FF]">
+            {visibleChannels.map((channel) => {
+              const isBest = best30Id === channel.id && channels.length >= 2;
+              return (
+                <tr
+                  key={channel.id}
+                  className={`group transition-colors ${
+                    isBest ? "bg-[#F0FDF4]/70 hover:bg-[#DCFCE7]/60" : "hover:bg-[#F7F9FF]"
+                  }`}
+                >
+                  {/* Channel Name & Logo */}
+                  <td className="px-5 py-3.5">
+                    <div className="flex items-center gap-3">
+                      <div className="relative shrink-0">
+                        <div className="relative h-8.5 w-8.5 overflow-hidden rounded-full border border-[#E5EAF4] bg-[#F1F4FF]">
+                          {channel.logo_url ? (
+                            <Image
+                              src={channel.logo_url}
+                              alt={channel.title}
+                              fill
+                              className="object-cover"
+                              sizes="34px"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-[#EEE9FF] text-xs font-bold text-[#7357FF]">
+                              {channel.title.charAt(0)}
+                            </div>
+                          )}
                         </div>
-                      )}
+
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <a
+                          href={channel.channel_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex items-center gap-1 text-xs font-bold text-[#20263A] transition-colors hover:text-[#7357FF]"
+                        >
+                          <span className="truncate">{channel.title}</span>
+                          <ExternalLink className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+                        </a>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <a
-                        href={channel.channel_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1 text-sm font-semibold text-slate-800 transition-colors hover:text-indigo-600"
-                      >
-                        <span className="truncate">{channel.title}</span>
-                        <ExternalLink className="h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
-                      </a>
-                    </div>
-                  </div>
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-right font-mono text-sm font-medium text-slate-700">
-                  {formatNumber(channel.viewCount)}
-                </td>
-                <td className="whitespace-nowrap px-5 py-4 text-right font-mono text-sm font-medium text-slate-700">
-                  {formatNumber(channel.videoCount)}
-                </td>
-                <td className="whitespace-nowrap px-5 py-4 text-right font-mono text-sm font-medium text-slate-700">
-                  {formatNumber(channel.subscriberCount)}
-                </td>
-
-                <td className="whitespace-nowrap px-5 py-4 text-right">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${
-                      hasVidiqData(channel)
-                        ? "bg-emerald-50 text-emerald-700"
-                        : "bg-slate-100 text-slate-500"
-                    }`}
-                  >
-                    <TrendingUp className="h-3 w-3" />
-                    {formatNumber(channel.views30Days)}
-                  </span>
-                </td>
-
-                {canEdit && (
-                  <td className="relative overflow-visible px-5 py-4 text-center">
-                    <ActionMenu
-                      items={[
-                        {
-                          label: "X\u00f3a kh\u1ecfi nh\u00f3m",
-                          icon: <Trash2 className="h-4 w-4" />,
-                          onClick: () => setDeletingChannel({ id: channel.id, title: channel.title }),
-                          variant: "destructive",
-                        },
-                      ]}
-                    />
                   </td>
-                )}
-              </tr>
-            ))}
+
+                  {/* Tổng Views */}
+                  <td
+                    className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-medium text-[#20263A] tabular-nums"
+                    title={channel.viewCount.toLocaleString("vi-VN")}
+                  >
+                    {formatNumber(channel.viewCount)}
+                  </td>
+
+                  {/* Số Video */}
+                  <td
+                    className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-medium text-[#20263A] tabular-nums"
+                    title={channel.videoCount.toLocaleString("vi-VN")}
+                  >
+                    {formatNumber(channel.videoCount)}
+                  </td>
+
+                  {/* Subscriber */}
+                  <td
+                    className="whitespace-nowrap px-4 py-3.5 text-right font-mono text-xs font-medium text-[#20263A] tabular-nums"
+                    title={channel.subscriberCount.toLocaleString("vi-VN")}
+                  >
+                    {formatNumber(channel.subscriberCount)}
+                  </td>
+
+                  {/* Views 30 ngày */}
+                  <td className="whitespace-nowrap px-4 py-3.5 text-right">
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${
+                        hasVidiqData(channel)
+                          ? isBest
+                            ? "bg-emerald-100 text-emerald-800"
+                            : "bg-emerald-50 text-emerald-700"
+                          : "bg-slate-100 text-slate-500"
+                      }`}
+                      title={channel.views30Days.toLocaleString("vi-VN")}
+                    >
+                      <TrendingUp className="h-3 w-3" />
+                      {formatNumber(channel.views30Days)}
+                    </span>
+                  </td>
+
+                  {/* Actions */}
+                  {canEdit && (
+                    <td className="relative overflow-visible px-3 py-3.5 text-center">
+                      <ActionMenu
+                        items={[
+                          {
+                            label: "Xóa khỏi nhóm",
+                            icon: <Trash2 className="h-4 w-4" />,
+                            onClick: () => setDeletingChannel({ id: channel.id, title: channel.title }),
+                            variant: "destructive",
+                          },
+                        ]}
+                      />
+                    </td>
+                  )}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
 
+      {/* Show more toggle */}
       {hasHiddenChannels && (
-        <div className="flex justify-center border-t border-slate-100 px-4 py-3">
+        <div className="flex justify-center border-t border-[#E5EAF4] px-4 py-2.5">
           <button
-            onClick={() => setShowAllChannels((current) => !current)}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-50"
+            type="button"
+            onClick={() => setShowAllChannels((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#7357FF] hover:text-[#6042EC]"
           >
-            {showAllChannels ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
-            {showAllChannels ? "Đóng" : `Xem đầy đủ ${channels.length} kênh`}
+            {showAllChannels ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            {showAllChannels ? "Thu gọn danh sách" : `Xem đầy đủ ${channels.length} kênh`}
           </button>
         </div>
       )}
@@ -228,9 +368,9 @@ export default function CompareTable({
         onClose={() => setDeletingChannel(null)}
         onConfirm={handleConfirmDelete}
         isLoading={isPending}
-        title={"X\u00f3a k\u00eanh kh\u1ecfi nh\u00f3m"}
-        description={`B\u1ea1n c\u00f3 ch\u1eafc ch\u1eafn mu\u1ed1n x\u00f3a k\u00eanh "${deletingChannel?.title}" kh\u1ecfi nh\u00f3m so s\u00e1nh n\u00e0y?`}
-        confirmText={"X\u00f3a k\u00eanh"}
+        title="Xóa kênh khỏi nhóm"
+        description={`Bạn có chắc chắn muốn xóa kênh "${deletingChannel?.title}" khỏi nhóm so sánh này?`}
+        confirmText="Xóa kênh"
       />
     </div>
   );

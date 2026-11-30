@@ -45,21 +45,21 @@ export default function AppShell({
   };
 
   return (
-    <div className="flex min-h-screen bg-slate-50">
+    <div className="flex min-h-screen bg-[#F7F9FF]">
       {sidebarOpen ? (
         <Sidebar groups={groups} onToggle={toggleSidebar} />
       ) : (
         <button
           type="button"
           onClick={toggleSidebar}
-          className="fixed left-4 top-4 z-50 flex h-10 w-10 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 shadow-sm transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+          className="fixed left-4 top-4 z-50 flex h-9 w-9 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#667085] shadow-xs transition-colors hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
           title="Hiện sidebar"
         >
-          <PanelLeftOpen className="h-5 w-5" />
+          <PanelLeftOpen className="h-4 w-4" />
         </button>
       )}
       <main
-        className={`flex-1 min-w-0 overflow-hidden p-8 transition-[margin] duration-200 ${
+        className={`flex-1 min-w-0 overflow-hidden p-4 sm:p-6 lg:p-8 transition-[margin] duration-200 ${
           sidebarOpen ? "ml-64" : "ml-0 pt-16"
         }`}
       >

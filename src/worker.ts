@@ -3,6 +3,7 @@ import prisma, { getDatabaseUrl } from "./lib/prisma";
 import { dueUpdateDay } from "./lib/dailySchedule";
 import { enqueueUpdates, WORKER_LOCK } from "./lib/updateQueue";
 import { processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
+import { runTopicLoop } from "./lib/topics/topicProcessor";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function main() {
@@ -25,6 +26,8 @@ async function main() {
   };
   const timer = setInterval(() => { void pulse().catch(() => process.exit(1)); }, 15000);
   await pulse();
+  // Topic tagging is slow (captions + local AI), so it runs beside the stats queue instead of blocking it.
+  const topics = runTopicLoop(() => stopping);
   try {
     while (!stopping) {
       const day = dueUpdateDay();
@@ -39,6 +42,8 @@ async function main() {
       await pause(2000);
     }
   } finally {
+    stopping = true;
+    await topics;
     clearInterval(timer);
     await prisma.$disconnect();
     await lock.end();

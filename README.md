@@ -64,6 +64,39 @@ This is not an independent durable queue: on serverless hosts, execution duratio
 
 Run the pagination/metadata regression checks with `node --test tests/youtube-videos.test.mjs` (Node 22.18+).
 
+## Video topics (tab "Chủ đề")
+
+Each video gets AI tags in three groups: **Địa điểm** (location), **Nhân vật & Mối quan hệ** (people and relationships),
+and **Xung đột** (main conflict/action). The worker downloads the video's captions with `yt-dlp` (manual English/Vietnamese
+first, then the spoken auto-caption track; the same approach as the deep-searching project), keeps the first 2,000 words and
+asks a local Ollama model to pick tags from the fixed list in `src/lib/topics/taxonomy.ts`. Videos without captions are tagged
+from title + description (marked "từ tiêu đề"). Edit the taxonomy to add tags; keys are stored, labels are display-only.
+
+The tab ranks tags by total views, % of analysed views, video count and average views, for 1/3/6/12 months or all time,
+for the whole group or one channel. Click a tag to see its per-channel split and top videos; the matrix shows what share
+of each channel's views comes from each tag.
+
+Cookies: copy valid Netscape `cookies.txt` files (e.g. from deep-searching `nextjs-app/data/`) into `data/`. The folder is git- and docker-ignored and mounted into the container by docker-compose.
+
+Requirements: `yt-dlp` (`pip install yt-dlp`; on Windows it runs as `python -m yt_dlp`) and Ollama with the model pulled
+(`ollama pull qwen2.5:3b`). Owners/editors press **Phân tích** to queue channels; the worker (`npm run worker`) processes
+newest videos first, one at a time with a random 5–10 s pause before each caption download like deep-searching (about 10 s per video, ~8k videos per day) and keeps tagging newly synced videos of those channels automatically.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `TOPIC_OLLAMA_MODEL` | `qwen2.5:3b` | Tagging model (deep-searching uses the heavier `qwen2.5:7b`) |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server |
+| `TOPIC_CONCURRENCY` | `1` | Videos processed in parallel (1–4); deep-searching also runs 1 |
+| `TOPIC_CAPTION_WORDS` | `2000` | Caption words sent to the model |
+| `TOPIC_CAPTION_LANGS` | `en,vi` | Caption language priority |
+| `TOPIC_MIN_DELAY_SECONDS` / `TOPIC_MAX_DELAY_SECONDS` | `5` / `10` | Random pause before each caption download (YouTube rate-limits per IP) |
+| `YTDLP_BIN` | `yt-dlp` (`python -m yt_dlp` on Windows) | yt-dlp command |
+| `YTDLP_JS_RUNTIME` | `node` | JS runtime yt-dlp uses for YouTube (empty to disable) |
+| `YTDLP_COOKIES_FILE`, `YTDLP_COOKIES_FILE_2` | `data/cookies.txt`, `data/cookies2.txt` | Netscape cookie files tried in order for each video (same as deep-searching); invalid files are skipped |
+| `TOPIC_ANALYSIS_ENABLED` | `true` | Set `false` to disable the tagging loop in the worker |
+
+If YouTube still rate-limits caption downloads (HTTP 429 / bot check), the worker pauses captions for 30 minutes, doubling up to 6 hours on repeated blocks, then resumes. Other tools fetching captions from the same IP (e.g. deep-searching) share that limit.
+
 ## Key Features
 
 - Channel video library with server-side search, date/view sorting, pagination and descriptions.

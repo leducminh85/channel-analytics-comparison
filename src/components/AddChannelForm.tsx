@@ -301,15 +301,15 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
   }, [mode, handleImageFile]);
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white p-5 shadow-xs">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-700">Thêm kênh YouTube</h3>
-          <p className="mt-1 text-xs text-slate-400">
+          <h3 className="text-sm font-bold text-[#20263A]">Thêm kênh YouTube</h3>
+          <p className="mt-0.5 text-xs text-[#667085]">
             Thêm nhiều kênh từ đường dẫn, ảnh chụp hoặc file Excel.
           </p>
         </div>
-        <div className="grid grid-cols-3 rounded-xl bg-slate-100 p-1">
+        <div className="grid grid-cols-3 rounded-xl bg-[#F1F4FF] p-1">
           {modeOptions.map((option) => {
             const Icon = option.icon;
             const active = mode === option.mode;
@@ -319,8 +319,8 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
                 key={option.mode}
                 type="button"
                 onClick={() => resetInputsForMode(option.mode)}
-                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
-                  active ? "bg-white text-indigo-700 shadow-sm" : "text-slate-500 hover:text-slate-700"
+                className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active ? "bg-white text-[#7357FF] shadow-xs" : "text-[#667085] hover:text-[#20263A]"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -333,16 +333,16 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
 
       {mode === "text" && (
         <div>
-          <label className="mb-1.5 block text-xs font-medium text-slate-500">
+          <label className="mb-1.5 block text-xs font-semibold text-[#667085]">
             Danh sách đường dẫn kênh
           </label>
           <div className="relative">
-            <LinkIcon className="absolute left-3.5 top-3.5 h-4 w-4 text-slate-400" />
+            <LinkIcon className="absolute left-3.5 top-3.5 h-4 w-4 text-[#8A94A6]" />
             <textarea
               value={rawText}
               onChange={(event) => setTextAndUrls(event.target.value)}
               placeholder="Dán nhiều đường dẫn, mỗi dòng một kênh hoặc cả đoạn văn có chứa đường dẫn YouTube"
-              className="min-h-32 w-full resize-y rounded-xl border border-slate-200 bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+              className="min-h-32 w-full resize-y rounded-xl border border-[#E5EAF4] bg-white py-3 pl-10 pr-4 text-xs text-[#20263A] placeholder:text-[#98A2B3] transition-colors focus:border-[#7357FF] focus:outline-none focus:ring-2 focus:ring-[#7357FF]/10"
               disabled={isBusy}
             />
           </div>
@@ -357,27 +357,27 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
           }}
           onDragLeave={() => setIsDraggingImage(false)}
           onDrop={handleImageDrop}
-          className={`rounded-xl border border-dashed p-5 transition-colors ${
-            isDraggingImage ? "border-indigo-300 bg-indigo-50" : "border-slate-300 bg-slate-50"
+          className={`rounded-2xl border border-dashed p-5 transition-colors ${
+            isDraggingImage ? "border-[#7357FF] bg-[#EEE9FF]" : "border-[#CBD5E1] bg-[#F7F9FF]"
           }`}
         >
           <button
             type="button"
             onClick={() => imageInputRef.current?.click()}
             disabled={isBusy}
-            className="flex w-full flex-col items-center justify-center rounded-lg bg-white px-4 py-8 text-center transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex w-full flex-col items-center justify-center rounded-xl bg-white px-4 py-8 text-center transition-colors hover:bg-[#F7F9FF] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isParsingImage ? (
-              <Loader2 className="mb-3 h-8 w-8 animate-spin text-indigo-500" />
+              <Loader2 className="mb-3 h-8 w-8 animate-spin text-[#7357FF]" />
             ) : (
-              <UploadCloud className="mb-3 h-8 w-8 text-indigo-500" />
+              <UploadCloud className="mb-3 h-8 w-8 text-[#7357FF]" />
             )}
-            <span className="text-sm font-semibold text-slate-700">
+            <span className="text-sm font-bold text-[#20263A]">
               {isParsingImage
                 ? `Đang đọc ảnh${ocrProgress !== null ? ` (${ocrProgress}%)` : ""}`
                 : "Chọn, kéo-thả hoặc dán ảnh chứa đường dẫn"}
             </span>
-            <span className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+            <span className="mt-1 flex items-center gap-1 text-xs text-[#667085]">
               <Clipboard className="h-3.5 w-3.5" />
               Copy ảnh rồi nhấn Cmd/Ctrl+V khi đang ở tab này
             </span>
@@ -394,22 +394,22 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
       )}
 
       {mode === "excel" && (
-        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5">
+        <div className="rounded-2xl border border-dashed border-[#CBD5E1] bg-[#F7F9FF] p-5">
           <button
             type="button"
             onClick={() => excelInputRef.current?.click()}
             disabled={isBusy}
-            className="flex w-full flex-col items-center justify-center rounded-lg bg-white px-4 py-8 text-center transition-colors hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-60"
+            className="flex w-full flex-col items-center justify-center rounded-xl bg-white px-4 py-8 text-center transition-colors hover:bg-[#F7F9FF] disabled:cursor-not-allowed disabled:opacity-60"
           >
             {isImporting ? (
-              <Loader2 className="mb-3 h-8 w-8 animate-spin text-indigo-500" />
+              <Loader2 className="mb-3 h-8 w-8 animate-spin text-[#7357FF]" />
             ) : (
-              <FileSpreadsheet className="mb-3 h-8 w-8 text-indigo-500" />
+              <FileSpreadsheet className="mb-3 h-8 w-8 text-[#7357FF]" />
             )}
-            <span className="text-sm font-semibold text-slate-700">
+            <span className="text-sm font-bold text-[#20263A]">
               {excelFile ? excelFile.name : "Chọn file Excel chứa đường dẫn kênh"}
             </span>
-            <span className="mt-1 text-xs text-slate-400">
+            <span className="mt-1 text-xs text-[#667085]">
               Hỗ trợ .xlsx và .csv; hệ thống sẽ tìm đường dẫn trong các ô
             </span>
           </button>
@@ -428,17 +428,17 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
       )}
 
       {mode === "image" && rawText && (
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
+        <div className="mt-4 rounded-xl border border-[#E5EAF4] bg-[#F7F9FF] p-3">
           <div className="mb-2 flex items-center justify-between">
-            <p className="text-xs font-semibold text-slate-500">Đường dẫn tìm được</p>
-            <span className="rounded-full bg-white px-2 py-1 text-[11px] font-medium text-slate-500">
+            <p className="text-xs font-bold text-[#667085]">Đường dẫn tìm được</p>
+            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#667085] border border-[#E5EAF4]">
               {activeUrls.length} đường dẫn
             </span>
           </div>
           <textarea
             value={activeUrls.join("\n")}
             onChange={(event) => setTextAndUrls(event.target.value)}
-            className="min-h-24 w-full resize-y rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-700 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="min-h-24 w-full resize-y rounded-xl border border-[#E5EAF4] bg-white px-3 py-2 text-xs text-[#20263A] focus:border-[#7357FF] focus:outline-none focus:ring-2 focus:ring-[#7357FF]/10"
           />
         </div>
       )}
@@ -448,33 +448,33 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
           type="button"
           disabled={!canImport}
           onClick={handleImport}
-          className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/25 transition-all hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+          className="flex items-center gap-2 rounded-xl bg-[#7357FF] px-5 py-2.5 text-xs font-semibold text-white shadow-xs shadow-[#7357FF]/20 transition-all hover:bg-[#6042EC] disabled:cursor-not-allowed disabled:opacity-40"
         >
           {isBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           Thêm kênh
         </button>
-        <span className="text-xs text-slate-400">
+        <span className="text-xs text-[#667085]">
           {mode === "excel" ? (excelFile ? "Sẵn sàng thêm kênh từ file đã chọn" : "Chưa chọn file") : `Tìm thấy ${activeUrls.length} đường dẫn YouTube`}
         </span>
       </div>
 
       {progressMessage && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg bg-indigo-50 px-4 py-2.5 text-xs text-indigo-700">
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-[#EEE9FF] px-4 py-2 text-xs font-medium text-[#7357FF]">
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
           <span className="min-w-0 truncate">{progressMessage}</span>
         </div>
       )}
 
       {error && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg bg-red-50 px-4 py-2.5 text-xs text-red-600">
-          <AlertCircle className="h-3.5 w-3.5" />
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-rose-50 px-4 py-2 text-xs font-medium text-rose-600">
+          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
           {error}
         </div>
       )}
 
       {notice && (
-        <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-50 px-4 py-2.5 text-xs text-emerald-700">
-          <CheckCircle2 className="h-3.5 w-3.5" />
+        <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
+          <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 break-words">{notice}</span>
         </div>
       )}

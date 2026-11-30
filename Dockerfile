@@ -1,8 +1,10 @@
 FROM node:22-bookworm-slim
 
-# Install OpenSSL for Prisma and CA certificates for outbound API calls
+# Install OpenSSL for Prisma, CA certificates for outbound API calls,
+# and yt-dlp (Python) for downloading video captions used by topic tagging
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates \
+  && apt-get install -y --no-install-recommends openssl ca-certificates python3 python3-pip \
+  && pip3 install --no-cache-dir --break-system-packages "yt-dlp[default]" \
   && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

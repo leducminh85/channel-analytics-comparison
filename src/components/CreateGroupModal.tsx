@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { X, Plus, Loader2 } from "lucide-react";
+import { Plus, Loader2, X } from "lucide-react";
 import { createGroup } from "@/app/actions/groupActions";
 import { useRouter } from "next/navigation";
 
@@ -36,35 +36,40 @@ export default function CreateGroupModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center">
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 animate-in fade-in duration-150"
+    >
       {/* Backdrop */}
       <div
-        className="absolute inset-0 bg-black/50 backdrop-blur-sm"
+        className="fixed inset-0 bg-[#20263A]/40 backdrop-blur-xs"
         onClick={onClose}
       />
 
-      {/* Modal */}
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
+      {/* Modal Card */}
+      <div className="relative w-full max-w-md rounded-2xl border border-[#E5EAF4] bg-white p-6 shadow-2xl animate-in zoom-in-95 duration-150">
         <button
+          type="button"
           onClick={onClose}
-          className="absolute right-4 top-4 rounded-lg p-1 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-600"
+          className="absolute right-4 top-4 rounded-xl p-1.5 text-[#667085] transition-colors hover:bg-[#F1F4FF] hover:text-[#20263A]"
         >
-          <X className="h-5 w-5" />
+          <X className="h-4 w-4" />
         </button>
 
         <div className="mb-5">
-          <h2 className="text-lg font-bold text-slate-900">
+          <h2 className="text-lg font-bold text-[#20263A]">
             Tạo nhóm so sánh mới
           </h2>
-          <p className="mt-1 text-sm text-slate-500">
-            Nhóm so sánh giúp bạn theo dõi và đối chiếu các kênh Youtube cùng lúc.
+          <p className="mt-1 text-xs text-[#667085]">
+            Nhóm so sánh giúp bạn theo dõi và đối chiếu các kênh YouTube cùng lúc.
           </p>
         </div>
 
         <form onSubmit={handleSubmit}>
           <label
             htmlFor="group-name"
-            className="mb-1.5 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-xs font-semibold text-[#667085]"
           >
             Tên nhóm
           </label>
@@ -74,16 +79,16 @@ export default function CreateGroupModal({
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="VD: Gaming Channels Vietnam"
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 transition-colors focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+            className="w-full rounded-xl border border-[#E5EAF4] bg-white px-3.5 py-2.5 text-xs text-[#20263A] placeholder:text-[#98A2B3] transition-colors focus:border-[#7357FF] focus:outline-none focus:ring-2 focus:ring-[#7357FF]/10"
             autoFocus
             disabled={isPending}
           />
 
-          <div className="mt-5 flex items-center justify-end gap-3">
+          <div className="mt-5 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl px-4 py-2.5 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100"
+              className="rounded-xl px-4 py-2 text-xs font-semibold text-[#667085] transition-colors hover:bg-[#F1F4FF] hover:text-[#20263A]"
               disabled={isPending}
             >
               Hủy
@@ -91,12 +96,12 @@ export default function CreateGroupModal({
             <button
               type="submit"
               disabled={isPending || !name.trim()}
-              className="flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-medium text-white shadow-lg shadow-indigo-500/25 transition-all hover:bg-indigo-700 disabled:opacity-50 disabled:shadow-none"
+              className="flex items-center gap-1.5 rounded-xl bg-[#7357FF] px-4 py-2 text-xs font-semibold text-white shadow-xs shadow-[#7357FF]/20 transition-all hover:bg-[#6042EC] disabled:opacity-40"
             >
               {isPending ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
-                <Plus className="h-4 w-4" />
+                <Plus className="h-3.5 w-3.5" />
               )}
               Tạo nhóm
             </button>

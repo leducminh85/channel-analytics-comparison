@@ -76,7 +76,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-screen">
-      <div className="hidden flex-col justify-between bg-gradient-to-br from-indigo-600 via-indigo-700 to-violet-800 p-12 text-white lg:flex lg:w-1/2">
+      <div className="hidden flex-col justify-between bg-gradient-to-br from-[#7357FF] via-[#6344EE] to-[#4F35C2] p-12 text-white lg:flex lg:w-1/2">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
             <CirclePlay className="h-5 w-5" />
@@ -115,7 +115,7 @@ export default function LoginPage() {
       <div className="flex w-full flex-col items-center justify-center px-6 lg:w-1/2">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7357FF]">
               <CirclePlay className="h-5 w-5 text-white" />
             </div>
             <span className="text-lg font-bold text-slate-900">Channel Compare</span>
@@ -142,10 +142,10 @@ export default function LoginPage() {
                   type="email"
                   aria-invalid={Boolean(fieldErrors.email)}
                   aria-describedby={fieldErrors.email ? "email-error" : undefined}
-                  className={`w-full rounded-xl border bg-slate-50 py-3 pl-10 pr-4 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
+                  className={`w-full rounded-xl border bg-slate-50 py-3 pl-10 pr-4 text-sm text-[#20263A] transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
                     fieldErrors.email
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500/20"
-                      : "border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20"
+                      : "border-[#E5EAF4] focus:border-[#7357FF] focus:ring-[#7357FF]/20"
                   }`}
                   placeholder="admin@example.com"
                   value={email}
@@ -179,10 +179,10 @@ export default function LoginPage() {
                   type={showPassword ? "text" : "password"}
                   aria-invalid={Boolean(fieldErrors.password)}
                   aria-describedby={fieldErrors.password ? "password-error" : undefined}
-                  className={`w-full rounded-xl border bg-slate-50 py-3 pl-10 pr-12 text-sm text-slate-900 transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
+                  className={`w-full rounded-xl border bg-slate-50 py-3 pl-10 pr-12 text-sm text-[#20263A] transition-colors placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 ${
                     fieldErrors.password
                       ? "border-red-300 focus:border-red-500 focus:ring-red-500/20"
-                      : "border-slate-200 focus:border-indigo-500 focus:ring-indigo-500/20"
+                      : "border-[#E5EAF4] focus:border-[#7357FF] focus:ring-[#7357FF]/20"
                   }`}
                   placeholder="••••••••"
                   value={password}
@@ -219,7 +219,7 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-500/25 transition-all hover:bg-indigo-700 hover:shadow-indigo-500/40 disabled:opacity-50 disabled:shadow-none"
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#7357FF] py-3 text-sm font-semibold text-white shadow-lg shadow-[#7357FF]/25 transition-all hover:bg-[#6344EE] hover:shadow-[#7357FF]/40 disabled:opacity-50 disabled:shadow-none"
             >
               {loading ? (
                 <>

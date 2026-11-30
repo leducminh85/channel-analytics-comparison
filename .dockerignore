@@ -15,3 +15,7 @@ docker-compose.yml
 *server*.log
 production*.log
 worker*.log
+
+# Secrets: cookies are mounted at runtime, never baked into the image
+data
+cookies*.txt

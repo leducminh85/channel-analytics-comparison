@@ -2,8 +2,9 @@
 
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartNoAxesColumnIncreasing, CalendarRange, Maximize, Minimize, Eye, EyeOff, TrendingUp, Zap, Check, ChevronDown, ChevronLeft, ChevronRight, Columns3, Grid2X2, Square, ExternalLink, Film, Loader2, Play, Plus, RefreshCw, Search, X } from "lucide-react";
-import { getVideoDetails, listChannelVideos, startVideoSync } from "@/app/actions/videoActions";
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartNoAxesColumnIncreasing, CalendarRange, Maximize, Minimize, Eye, EyeOff, TrendingUp, Zap, Check, ChevronLeft, ChevronRight, Columns3, Grid2X2, Square, ExternalLink, Film, Loader2, Play, Plus, Search, X } from "lucide-react";
+import { getVideoDetails, listChannelVideos } from "@/app/actions/videoActions";
+import ChannelPicker, { ChannelAvatar } from "@/components/ChannelPicker";
 
 type LibraryData = Awaited<ReturnType<typeof listChannelVideos>>;
 type Video = LibraryData["videos"][number];
@@ -85,7 +86,7 @@ function VideoDetail({ video, channelId, groupId, onClose }: {
   );
 }
 
-function VideoBrowser({ channel, groupId, canEdit, sort, query, breakoutOnly, startDate, endDate, infinite = false, column = false }: { channel?: LibraryChannel; groupId?: string; canEdit: boolean; sort: string; query: string; breakoutOnly: boolean; startDate: string; endDate: string; infinite?: boolean; column?: boolean }) {
+function VideoBrowser({ channel, groupId, sort, query, breakoutOnly, startDate, endDate, infinite = false, column = false }: { channel?: LibraryChannel; groupId?: string; sort: string; query: string; breakoutOnly: boolean; startDate: string; endDate: string; infinite?: boolean; column?: boolean }) {
   const channelId = channel?.id;
   const browserRef = useRef<HTMLDivElement>(null);
   const measuredPageSize = useRef<number | null>(null);
@@ -95,7 +96,6 @@ function VideoBrowser({ channel, groupId, canEdit, sort, query, breakoutOnly, st
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<Video | null>(null);
   const running = data?.isSyncing;
@@ -162,21 +162,7 @@ function VideoBrowser({ channel, groupId, canEdit, sort, query, breakoutOnly, st
     return () => observer.disconnect();
   }, [infinite, loading, error, data, column]);
 
-  async function sync() {
-    if (!channelId) return;
-    setStarting(true);
-    setError("");
-    try { await startVideoSync(channelId, groupId); if (infinite) { setPage(1); setData(null); } setRevision(value => value + 1); }
-    catch (error) { setError(message(error)); }
-    finally { setStarting(false); }
-  }
-
   return <div ref={browserRef} className={infinite && !column ? "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" : "min-w-0"}>
-    {canEdit && channelId && <div className="flex justify-end px-3 pb-3">
-      <button onClick={sync} disabled={starting || running} title={data?.sync?.error || "Đồng bộ video"} aria-label="Đồng bộ video" className={`${buttonClass} !h-9 !w-9 !p-0 !border-indigo-200 !bg-indigo-50 !text-indigo-600`}>
-        <RefreshCw size={16} className={starting || running ? "animate-spin" : ""} />
-      </button>
-    </div>}
     {error && <div role="alert" className="mx-5 mb-4 flex items-center justify-between rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}<button onClick={() => setRevision(value => value + 1)} className="ml-3 underline">Tải lại</button></div>}
     {loading && (!infinite || !data) ? <div className={gridClass}>{[0, 1, 2].map(item => <div key={item} className="h-64 animate-pulse rounded-xl bg-slate-100" />)}</div>
       : data?.videos.length ? <div className={gridClass}>
@@ -184,7 +170,7 @@ function VideoBrowser({ channel, groupId, canEdit, sort, query, breakoutOnly, st
       </div> : <div className="px-5 py-12 text-center">
         <Film size={32} className="mx-auto mb-3 text-slate-300" />
         <p className="text-sm font-medium text-slate-600">{query || breakoutOnly || startDate || endDate ? "Không có video phù hợp với bộ lọc." : running ? "Đang tải những video đầu tiên…" : (channelId ? "Chưa có video được lưu cho kênh này." : "Chưa có video được lưu trong nhóm.")}</p>
-        {!query && !breakoutOnly && !startDate && !endDate && !running && <p className="mt-2 text-xs text-slate-400">{canEdit ? (channelId ? "Bấm biểu tượng đồng bộ để lấy video." : "Chọn chế độ Một kênh để đồng bộ video của từng kênh.") : "Chủ nhóm hoặc người chỉnh sửa có thể đồng bộ video."}</p>}
+        {!query && !breakoutOnly && !startDate && !endDate && !running && <p className="mt-2 text-xs text-slate-400">Video sẽ được đồng bộ tự động trong lần cập nhật hằng ngày.</p>}
       </div>}
     {!infinite && data && data.total > 0 && <div className="flex items-center justify-between border-t border-slate-100 px-5 py-4 text-sm text-slate-500">
       <span>{data.total.toLocaleString("vi-VN")} kết quả · Trang {data.page}/{data.pages}</span>
@@ -229,68 +215,6 @@ function VideoCard({ video, onSelect }: { video: Video; onSelect: () => void }) 
   );
 }
 
-function ChannelAvatar({ channel }: { channel: LibraryChannel }) {
-  const [failed, setFailed] = useState(false);
-  return <span className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-slate-200 bg-indigo-50 text-xs font-semibold text-indigo-600">
-    {channel.logo_url && !failed ? <Image src={channel.logo_url} alt="" fill sizes="32px" className="object-cover" onError={() => setFailed(true)} /> : channel.title.charAt(0).toUpperCase()}
-  </span>;
-}
-
-function ChannelPicker({ channels, selected, onSelect, label = "Chọn kênh xem video" }: { channels: LibraryChannel[]; selected: LibraryChannel; onSelect: (id: string) => void; label?: string }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const id = useId();
-  const [open, setOpen] = useState(false);
-  function show() {
-    const rect = trigger.current?.getBoundingClientRect();
-    if (!rect || !popup.current) return;
-    const below = window.innerHeight - rect.bottom - 12;
-    const height = Math.min(360, Math.max(below, rect.top - 12));
-    Object.assign(popup.current.style, {
-      width: `${Math.min(rect.width, window.innerWidth - 16)}px`,
-      left: `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`,
-      top: below >= Math.min(360, rect.top - 12) ? `${rect.bottom + 6}px` : "auto",
-      bottom: below >= Math.min(360, rect.top - 12) ? "auto" : `${window.innerHeight - rect.top + 6}px`,
-      maxHeight: `${height}px`,
-    });
-    popup.current.showPopover();
-  }
-  useEffect(() => {
-    const close = (event: Event) => {
-      if (event.type === "wheel" && popup.current?.contains(event.target as Node)) return;
-      popup.current?.hidePopover();
-    };
-    window.addEventListener("resize", close);
-    window.addEventListener("wheel", close, true);
-    return () => { window.removeEventListener("resize", close); window.removeEventListener("wheel", close, true); };
-  }, []);
-  return <div className="min-w-0 flex-1" onKeyDown={event => {
-    if (event.key === "Escape") { popup.current?.hidePopover(); trigger.current?.focus(); }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      if (!open) show();
-      const options = Array.from(popup.current?.querySelectorAll<HTMLButtonElement>("button") || []);
-      const current = options.indexOf(document.activeElement as HTMLButtonElement);
-      const next = current < 0 ? (event.key === "ArrowDown" ? 0 : options.length - 1) : (current + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
-      options[next]?.focus();
-    }
-  }}>
-    <button ref={trigger} aria-label={label} aria-expanded={open} aria-controls={id} onClick={() => open ? popup.current?.hidePopover() : show()} className="flex w-full items-center gap-3 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-indigo-300 focus-visible:outline-indigo-500">
-      <ChannelAvatar key={selected.id} channel={selected} /><span className="min-w-0 flex-1 truncate text-left">{selected.title}</span><ChevronDown size={16} className="shrink-0 text-slate-400" />
-    </button>
-    <div id={id} ref={popup} popover="auto" onToggle={event => setOpen(event.newState === "open")} style={{ position: "fixed", inset: "auto", margin: 0 }} className="overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
-      <div className="px-2 py-2 text-xs font-medium text-slate-400">Chọn kênh · {channels.length}</div>
-      <div role="group" aria-label="Danh sách kênh">
-        {channels.map(channel => <button key={channel.id} aria-pressed={selected.id === channel.id} onClick={() => {
-          onSelect(channel.id); popup.current?.hidePopover(); trigger.current?.focus();
-        }} className={`flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left text-sm transition focus-visible:outline-indigo-500 ${selected.id === channel.id ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-600 hover:bg-slate-50"}`}>
-          <ChannelAvatar channel={channel} /><span className="min-w-0 flex-1 truncate" title={channel.title}>{channel.title}</span>{selected.id === channel.id && <Check size={16} className="shrink-0" />}
-        </button>)}
-      </div>
-    </div>
-  </div>;
-}
-
 function AddColumnsModal({ channels, onAdd, onClose }: { channels: LibraryChannel[]; onAdd: (ids: string[]) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [selected, setSelected] = useState<string[]>([]);
@@ -312,12 +236,12 @@ function AddColumnsModal({ channels, onAdd, onClose }: { channels: LibraryChanne
   </dialog>;
 }
 
-export default function ChannelVideoLibrary({ channels, groupId, canEdit = false, initialChannelId }: {
+export default function ChannelVideoLibrary({ channels, groupId, initialChannelId }: {
   channels: LibraryChannel[]; groupId?: string; canEdit?: boolean; initialChannelId?: string;
 }) {
   const sectionRef = useRef<HTMLElement>(null);
   const fullscreenButtonRef = useRef<HTMLButtonElement>(null);
-  const [collapsed, setCollapsed] = useState(true);
+  const [collapsed, setCollapsed] = useState(false);
   const expandedDialogRef = useRef<HTMLDialogElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const libraryBodyId = useId();
@@ -410,75 +334,175 @@ export default function ChannelVideoLibrary({ channels, groupId, canEdit = false
     setAddingColumns(false);
   }
   if (!channel) return null;
-  const content = <section ref={sectionRef} id="video-library" className={fullscreen ? "flex h-full flex-col overflow-hidden bg-white" : "scroll-mt-6 rounded-2xl border border-slate-200 bg-white shadow-sm"}>
-    <div className={`flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 ${fullscreen ? "sticky top-0 z-20 border-b border-slate-100 bg-white" : ""}`}>
-      <h2 className="flex items-center gap-2 text-base font-bold text-slate-900"><Film size={19} className="text-indigo-500" />Thư viện video</h2>
-      <div className="flex flex-wrap items-center gap-2">
-        {!collapsed && <>
-      <div role="group" aria-label="Sắp xếp video" className="flex gap-1 rounded-xl bg-slate-100 p-1">
-        {([
-          ["breakout", "Điểm đột biến cao nhất", TrendingUp],
-          ["newest", "Mới nhất", ArrowDownWideNarrow],
-          ["oldest", "Cũ nhất", ArrowUpWideNarrow],
-          ["views", "Phổ biến nhất (lượt xem)", ChartNoAxesColumnIncreasing],
-        ] as const).filter(([value]) => value !== "breakout" || breakoutOnly).map(([value, label, Icon]) => <button key={value} title={label} aria-label={label} aria-pressed={sort === value} onClick={() => setSort(value)} className={`flex h-10 w-10 items-center justify-center rounded-lg transition focus-visible:outline-indigo-500 ${sort === value ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}><Icon size={19} aria-hidden="true" /></button>)}
+  const sortOptions = [
+    ...(breakoutOnly ? [["breakout", "Điểm đột biến cao nhất"]] as const : []),
+    ["newest", "Mới nhất"],
+    ["oldest", "Cũ nhất"],
+    ["views", "Phổ biến nhất"],
+  ] as const;
+
+  const content = <section ref={sectionRef} id="video-library" className={fullscreen ? "flex h-full flex-col overflow-hidden bg-white" : "scroll-mt-6 rounded-2xl border border-[#E5EAF4] bg-white shadow-[0_2px_8px_rgba(32,38,58,0.03)]"}>
+    {/* Header */}
+    <div className={`flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 ${fullscreen ? "sticky top-0 z-20 border-b border-[#E5EAF4] bg-white" : "border-b border-[#E5EAF4]"}`}>
+      <div className="flex items-center gap-2">
+        <Film size={18} className="text-[#7357FF]" />
+        <h2 className="text-sm font-bold text-[#20263A]">Thư viện video</h2>
       </div>
-        <div role="group" aria-label="Lọc video" className="flex gap-1 rounded-xl bg-slate-100 p-1">
-          <button title="Video đột biến (điểm > 2)" aria-label="Video đột biến" aria-pressed={breakoutOnly} onClick={() => {
+
+      <div className="flex items-center gap-2">
+        <button
+          ref={fullscreenButtonRef}
+          aria-label={fullscreen ? "Thu nhỏ thư viện" : "Mở rộng thư viện"}
+          title={fullscreen ? "Thu nhỏ" : "Mở rộng"}
+          onClick={() => { datePopupRef.current?.hidePopover(); toggleFullscreen(); }}
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
+        >
+          {fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+        </button>
+
+        <button
+          aria-label={collapsed ? "Hiện thư viện video" : "Ẩn thư viện video"}
+          title={collapsed ? "Hiện thư viện" : "Ẩn thư viện"}
+          aria-expanded={!collapsed}
+          aria-controls={libraryBodyId}
+          onClick={() => { datePopupRef.current?.hidePopover(); if (fullscreen) setFullscreen(false); setCollapsed(value => !value); }}
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
+        >
+          {collapsed ? <Eye size={16} /> : <EyeOff size={16} />}
+        </button>
+      </div>
+    </div>
+
+    {!collapsed && <div id={libraryBodyId} className={fullscreen ? "flex min-h-0 flex-1 flex-col" : undefined}>
+      {/* Date Filter Popover */}
+      <div id={datePanelId} ref={datePopupRef} popover="auto" role="dialog" aria-label="Lọc ngày đăng video"
+        onToggle={event => setDatesOpen(event.newState === "open")}
+        className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-2xl border border-[#E5EAF4] bg-white p-4 text-[#20263A] shadow-xl">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-bold">Lọc ngày đăng <span className="font-normal text-xs text-[#8A94A6]">(GMT+7)</span></h3>
+          <button aria-label="Đóng bộ lọc ngày" onClick={closeDatePopup} className="rounded-lg p-1 text-[#667085] hover:bg-[#F1F4FF]"><X size={16} /></button>
+        </div>
+        <p className="mb-2 text-xs font-semibold text-[#8A94A6]">Gần nhất</p>
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          {[1, 3].map(months => <button key={months} title={`${months} tháng gần nhất`} aria-pressed={datePreset === months} onClick={() => selectRecentMonths(months, Date.now())} className={`flex h-8.5 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl text-xs font-semibold transition-colors ${datePreset === months ? "bg-[#7357FF] text-white" : "bg-[#F1F4FF] text-[#475467] hover:bg-[#EEE9FF] hover:text-[#7357FF]"}`}>
+            {datePreset === months && <Check size={13} aria-hidden="true" />}{months} tháng
+          </button>)}
+        </div>
+        <div className="space-y-3 border-t border-[#E5EAF4] pt-3">
+          <label className="block space-y-1 text-xs text-[#475467]"><span className="block font-medium">Từ ngày</span><input type="date" aria-label="Ngày bắt đầu" value={startDate} max={endDate || undefined} onChange={event => { setStartDate(event.target.value); setDatePreset(null); }} className="w-full rounded-xl border border-[#E5EAF4] bg-white px-3 py-2 text-xs outline-none focus:border-[#7357FF]" /></label>
+          <label className="block space-y-1 text-xs text-[#475467]"><span className="block font-medium">Đến ngày</span><input type="date" aria-label="Ngày kết thúc" value={endDate} min={startDate || undefined} onChange={event => { setEndDate(event.target.value); setDatePreset(null); }} className="w-full rounded-xl border border-[#E5EAF4] bg-white px-3 py-2 text-xs outline-none focus:border-[#7357FF]" /></label>
+          {invalidDates && <p role="alert" className="text-xs text-rose-600">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
+          <button disabled={!startDate && !endDate} onClick={() => { setStartDate(""); setEndDate(""); setDatePreset(null); }} className="w-full rounded-xl border border-[#E5EAF4] py-2 text-xs font-semibold text-[#667085] hover:bg-[#F7F9FF] disabled:opacity-40">Xóa lọc</button>
+        </div>
+      </div>
+
+      {/* Toolbar Group 1: Chế độ xem & Chọn kênh */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-2">
+        <div className="flex flex-wrap items-center gap-3">
+          {groupId && <div role="group" aria-label="Chế độ xem video" className="flex gap-1 rounded-xl bg-[#F1F4FF] p-1">
+            {([["single", "Một kênh", Square], ["all", "Tất cả kênh", Grid2X2], ["columns", "Theo cột", Columns3]] as const).map(([value, label, Icon]) =>
+              <button
+                key={value}
+                aria-label={label}
+                aria-pressed={mode === value}
+                onClick={() => setMode(value)}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                  mode === value
+                    ? "bg-white text-[#7357FF] shadow-xs"
+                    : "text-[#667085] hover:text-[#20263A]"
+                }`}
+              >
+                <Icon size={14} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            )}
+          </div>}
+
+          {mode === "single" && <div className="min-w-0 sm:w-72"><ChannelPicker channels={channels} selected={channel} onSelect={setSelected} /></div>}
+          {mode === "columns" && <button disabled={!availableChannels.length} onClick={() => {
+            if (availableChannels.length === 1) addColumns([availableChannels[0].id]);
+            else setAddingColumns(true);
+          }} className="flex items-center gap-1.5 rounded-xl border border-[#E5EAF4] bg-white px-3 py-1.5 text-xs font-semibold text-[#20263A] hover:bg-[#F7F9FF]"><Plus size={14} />Thêm cột</button>}
+        </div>
+
+        {/* Sắp xếp dropdown */}
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1.5 text-xs font-medium text-[#667085]">
+            <ArrowDownWideNarrow size={13} className="text-[#8A94A6]" />
+            <span className="hidden sm:inline">Sắp xếp:</span>
+            <select
+              value={sort}
+              onChange={event => setSort(event.target.value)}
+              aria-label="Sắp xếp video"
+              // Fixed width: the breakout-only option is longer and would otherwise resize the toolbar.
+              className="w-44 rounded-xl border border-[#E5EAF4] bg-white py-1.5 pl-2.5 pr-7 text-xs font-semibold text-[#20263A] transition hover:border-[#D7CCFF] focus:border-[#7357FF] focus:outline-none"
+            >
+              {sortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </label>
+        </div>
+      </div>
+
+      {/* Toolbar Group 2: Tìm tiêu đề & Bộ lọc */}
+      <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-4">
+        <div className="relative min-w-0 flex-1">
+          <Search size={15} className="absolute left-3 top-2.5 text-[#8A94A6]" />
+          <input
+            value={search}
+            onChange={event => setSearch(event.target.value)}
+            aria-label="Tìm tiêu đề video"
+            placeholder="Tìm tiêu đề video..."
+            className="w-full rounded-xl border border-[#E5EAF4] py-1.5 pl-9 pr-9 text-xs outline-none transition focus:border-[#7357FF] focus:ring-2 focus:ring-[#7357FF]/10 placeholder:text-[#98A2B3]"
+          />
+          {search && <button onClick={() => setSearch("")} aria-label="Xóa tìm kiếm" title="Xóa tìm kiếm" className="absolute right-2 top-1.5 rounded-md p-0.5 text-[#98A2B3] hover:bg-[#F1F4FF]"><X size={15} /></button>}
+        </div>
+
+        {/* Lọc đột biến */}
+        <button
+          aria-pressed={breakoutOnly}
+          onClick={() => {
             setBreakoutOnly(!breakoutOnly);
             if (breakoutOnly && sort === "breakout") setSort("newest");
-          }} className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${breakoutOnly ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-blue-600"}`}><Zap size={19} /></button>
-          <button title={startDate || endDate ? `Ngày đăng: ${startDate || "Không giới hạn"} → ${endDate || "Không giới hạn"} (GMT+7)` : "Lọc ngày đăng (GMT+7)"} aria-label="Lọc ngày đăng" aria-expanded={datesOpen} aria-controls={datePanelId} aria-haspopup="dialog" ref={dateButtonRef} onClick={toggleDatePopup} className={`flex h-10 w-10 items-center justify-center rounded-lg transition ${startDate || endDate ? "bg-indigo-600 text-white shadow-sm" : "text-slate-500 hover:text-indigo-600"}`}><CalendarRange size={19} /></button>
-        </div>
-        <button ref={fullscreenButtonRef} aria-label={fullscreen ? "Thu nhỏ thư viện" : "Mở rộng thư viện"} title={fullscreen ? "Thu nhỏ" : "Mở rộng"} onClick={() => { datePopupRef.current?.hidePopover(); toggleFullscreen(); }} className={`${buttonClass} !h-9 !w-9 !p-0`}>{fullscreen ? <Minimize size={18} /> : <Maximize size={18} />}</button>
-        </>}
-        <button aria-label={collapsed ? "Hiện thư viện video" : "Ẩn thư viện video"} title={collapsed ? "Hiện thư viện" : "Ẩn thư viện"} aria-expanded={!collapsed} aria-controls={libraryBodyId} onClick={() => { datePopupRef.current?.hidePopover(); if (fullscreen) setFullscreen(false); setCollapsed(value => !value); }} className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700">{collapsed ? <Eye size={16} /> : <EyeOff size={16} />}</button>
+          }}
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            breakoutOnly
+              ? "border border-[#2563EB] bg-[#2563EB] text-white shadow-xs"
+              : "border border-[#E5EAF4] bg-white text-[#475467] hover:border-[#BAE6FD] hover:bg-[#F0F9FF] hover:text-[#0284C7]"
+          }`}
+        >
+          <Zap size={13} />
+          <span>Đột biến</span>
+        </button>
+
+        {/* Lọc ngày */}
+        <button
+          ref={dateButtonRef}
+          aria-expanded={datesOpen}
+          aria-controls={datePanelId}
+          aria-haspopup="dialog"
+          onClick={toggleDatePopup}
+          className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+            startDate || endDate
+              ? "border border-[#7357FF] bg-[#7357FF] text-white shadow-xs"
+              : "border border-[#E5EAF4] bg-white text-[#475467] hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
+          }`}
+        >
+          <CalendarRange size={13} />
+          <span>{startDate || endDate ? `${startDate || "…"} → ${endDate || "…"}` : "Lọc ngày"}</span>
+          {(startDate || endDate) && (
+            <span
+              onClick={event => { event.stopPropagation(); setStartDate(""); setEndDate(""); setDatePreset(null); }}
+              aria-label="Xóa lọc ngày"
+              className="-mr-1 ml-0.5 rounded-full p-0.5 hover:bg-white/20"
+            >
+              <X size={12} />
+            </span>
+          )}
+        </button>
       </div>
-    </div>
-    {!collapsed && <div id={libraryBodyId} className={fullscreen ? "flex min-h-0 flex-1 flex-col" : undefined}>
-    <div id={datePanelId} ref={datePopupRef} popover="auto" role="dialog" aria-label="Lọc ngày đăng video"
-      onToggle={event => setDatesOpen(event.newState === "open")}
-      className="fixed inset-auto m-0 w-80 max-w-[calc(100vw-1rem)] max-h-[calc(100dvh-1rem)] overflow-y-auto rounded-xl border border-slate-200 bg-white p-4 text-slate-800 shadow-xl">
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">Lọc ngày đăng <span className="font-normal text-slate-400">(GMT+7)</span></h3>
-        <button aria-label="Đóng bộ lọc ngày" onClick={closeDatePopup} className="rounded-md p-1 text-slate-500 hover:bg-slate-100"><X size={16} /></button>
-      </div>
-      <p className="mb-2 text-xs font-medium text-slate-500">Gần nhất</p>
-      <div className="mb-4 grid grid-cols-2 gap-2">
-        {[1, 3].map(months => <button key={months} title={`${months} tháng gần nhất`} aria-pressed={datePreset === months} onClick={() => selectRecentMonths(months, Date.now())} className={`flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg text-sm font-medium transition-colors focus-visible:outline-indigo-500 ${datePreset === months ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"}`}>
-          {datePreset === months && <Check size={14} aria-hidden="true" />}{months} tháng
-        </button>)}
-      </div>
-      <div className="space-y-3 border-t border-slate-100 pt-3">
-        <label className="block space-y-1 text-xs text-slate-600"><span className="block">Từ ngày</span><input type="date" aria-label="Ngày bắt đầu" value={startDate} max={endDate || undefined} onChange={event => { setStartDate(event.target.value); setDatePreset(null); }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" /></label>
-        <label className="block space-y-1 text-xs text-slate-600"><span className="block">Đến ngày</span><input type="date" aria-label="Ngày kết thúc" value={endDate} min={startDate || undefined} onChange={event => { setEndDate(event.target.value); setDatePreset(null); }} className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm" /></label>
-        {invalidDates && <p role="alert" className="text-xs text-rose-600">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
-        <button disabled={!startDate && !endDate} onClick={() => { setStartDate(""); setEndDate(""); setDatePreset(null); }} className={`${buttonClass} w-full`}>Xóa lọc</button>
-      </div>
-    </div>
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pb-4">
-      {groupId && <div role="group" aria-label="Chế độ xem video" className="flex flex-wrap gap-1 rounded-xl bg-slate-100 p-1">
-        {([["single", "Một kênh", Square], ["all", "Tất cả kênh", Grid2X2], ["columns", "Theo cột", Columns3]] as const).map(([value, label, Icon]) =>
-          <button key={value} title={label} aria-label={label} aria-pressed={mode === value} onClick={() => setMode(value)} className={`flex h-10 w-10 items-center justify-center rounded-lg transition focus-visible:outline-indigo-500 ${mode === value ? "bg-white text-indigo-600 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}><Icon size={19} aria-hidden="true" /></button>
-        )}
-      </div>}
-      {mode === "single" && <div className="w-full sm:w-80"><ChannelPicker channels={channels} selected={channel} onSelect={setSelected} /></div>}
-      {/* {mode === "all" && <p className="text-xs text-slate-500">Video từ {channels.length} kênh, sắp xếp chung trong một danh sách.</p>} */}
-      {mode === "columns" && <button disabled={!availableChannels.length} onClick={() => {
-        if (availableChannels.length === 1) addColumns([availableChannels[0].id]);
-        else setAddingColumns(true);
-      }} className={buttonClass}><Plus size={15} />Thêm cột</button>}
-    </div>
-    <div className="shrink-0 px-5 pb-4">
-      <div className="relative">
-        <Search size={16} className="absolute left-3 top-3 text-slate-400" />
-        <input value={search} onChange={event => setSearch(event.target.value)} aria-label="Tìm tiêu đề video" placeholder="Tìm tiêu đề video..." className="w-full rounded-xl border border-slate-200 py-2.5 pl-9 pr-10 text-sm outline-none focus:border-indigo-400" />
-        {search && <button onClick={() => setSearch("")} aria-label="Xóa tìm kiếm" title="Xóa tìm kiếm" className="absolute right-2 top-2 rounded-md p-1 text-slate-400 hover:bg-slate-100"><X size={16} /></button>}
-      </div>
-    </div>
     {invalidDates && <p role="alert" className="px-5 pb-4 text-sm text-rose-600">Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.</p>}
-    {!invalidDates && mode === "single" && <VideoBrowser key={`single:${channel.id}:${sort}:${query}:${filterKey}`} channel={channel} groupId={groupId} canEdit={canEdit} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} />}
-    {!invalidDates && mode === "all" && groupId && <VideoBrowser key={`all:${groupId}:${sort}:${query}:${filterKey}`} groupId={groupId} canEdit={canEdit} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} />}
+    {!invalidDates && mode === "single" && <VideoBrowser key={`single:${channel.id}:${sort}:${query}:${filterKey}`} channel={channel} groupId={groupId} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} />}
+    {!invalidDates && mode === "all" && groupId && <VideoBrowser key={`all:${groupId}:${sort}:${query}:${filterKey}`} groupId={groupId} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} />}
     {!invalidDates && mode === "columns" && <>
       {!visibleColumns.length && <p className="p-8 text-center text-sm text-slate-500">Chưa có cột nào. Bấm Thêm cột để chọn kênh.</p>}
       <div aria-label="Danh sách cột video" tabIndex={0} className={`flex gap-4 overflow-x-auto px-5 pb-5 ${fullscreen ? "min-h-0 flex-1 items-stretch" : "items-start"}`}>
@@ -492,7 +516,7 @@ export default function ChannelVideoLibrary({ channels, groupId, canEdit = false
               <button aria-label={`Xóa cột ${index + 1}`} onClick={() => setColumns(current => current.filter(item => item.id !== column.id))} className="rounded-lg p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-600"><X size={16} /></button>
             </div>
             <div className={fullscreen ? "min-h-0 flex-1 overflow-y-auto overscroll-contain" : "max-h-[75vh] overflow-y-auto"}>
-              <VideoBrowser key={`${column.channelId}:${sort}:${query}:${filterKey}`} channel={columnChannel} groupId={groupId} canEdit={canEdit} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} column />
+              <VideoBrowser key={`${column.channelId}:${sort}:${query}:${filterKey}`} channel={columnChannel} groupId={groupId} infinite={fullscreen} sort={sort} query={query} breakoutOnly={breakoutOnly} startDate={startDate} endDate={endDate} column />
             </div>
           </section>;
         })}

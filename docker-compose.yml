@@ -23,6 +23,15 @@ services:
       - OPENAI_MODEL=${OPENAI_MODEL:-gpt-5.4-mini}
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2:3b}
+      # Video topic tagging (captions via yt-dlp + local Ollama model)
+      - TOPIC_OLLAMA_MODEL=${TOPIC_OLLAMA_MODEL:-qwen2.5:3b}
+      - TOPIC_CONCURRENCY=${TOPIC_CONCURRENCY:-1}
+      - TOPIC_MIN_DELAY_SECONDS=${TOPIC_MIN_DELAY_SECONDS:-5}
+      - TOPIC_MAX_DELAY_SECONDS=${TOPIC_MAX_DELAY_SECONDS:-10}
+      - TOPIC_ANALYSIS_ENABLED=${TOPIC_ANALYSIS_ENABLED:-true}
+    volumes:
+      # YouTube cookies (data/cookies.txt, data/cookies2.txt) for caption downloads; kept out of the image
+      - ./data:/app/data
     depends_on:
       db:
         condition: service_healthy

@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { BarChart3, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
+import { CHANNEL_COLORS } from "@/lib/groupTheme";
 
 interface MonthlyStat {
   month: string;
@@ -29,19 +30,6 @@ interface TooltipEntry {
   name?: string;
   value?: number | string;
 }
-
-const COLORS = [
-  "#6366f1", // indigo
-  "#f43f5e", // rose
-  "#10b981", // emerald
-  "#f59e0b", // amber
-  "#3b82f6", // blue
-  "#8b5cf6", // violet
-  "#ec4899", // pink
-  "#14b8a6", // teal
-  "#ef4444", // red
-  "#84cc16", // lime
-];
 
 function formatNumber(num: number): string {
   if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B";
@@ -68,17 +56,19 @@ function CustomTooltip({
   if (!active || !payload?.length) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-      <p className="mb-2 text-xs font-semibold text-slate-500">Tháng {label}</p>
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white p-3.5 shadow-xl">
+      <p className="mb-2 text-xs font-bold text-[#667085]">Tháng {label}</p>
       <div className="space-y-1.5">
         {payload.map((entry, index) => (
-          <div key={`${entry.name || "series"}-${index}`} className="flex items-center gap-2 text-xs">
-            <div
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: entry.color }}
-            />
-            <span className="text-slate-600">{entry.name}:</span>
-            <span className="font-semibold text-slate-900">
+          <div key={`${entry.name || "series"}-${index}`} className="flex items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div
+                className="h-2.5 w-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span className="truncate text-[#475467] max-w-[140px]">{entry.name}:</span>
+            </div>
+            <span className="font-mono font-bold text-[#20263A] tabular-nums">
               +{formatNumber(Number(entry.value ?? 0))}
             </span>
           </div>
@@ -119,61 +109,63 @@ export default function MonthlyViewsChart({
   }));
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm mt-8">
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white p-5 shadow-[0_2px_8px_rgba(32,38,58,0.03)] mt-6">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-          <BarChart3 className="h-4 w-4 text-indigo-500" />
+        <h3 className="flex items-center gap-2 text-sm font-bold text-[#20263A]">
+          <BarChart3 className="h-4 w-4 text-[#7357FF]" />
           Biểu đồ Views theo tháng
         </h3>
         <button
           type="button"
           onClick={() => setChartVisible((visible) => !visible)}
           aria-label={chartVisible ? "Ẩn biểu đồ" : "Hiện biểu đồ"}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
           title={chartVisible ? "Ẩn biểu đồ" : "Hiện biểu đồ"}
         >
           {chartVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
       </div>
-      {chartVisible && <div className="h-[400px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <BarChart
-            data={chartData}
-            margin={{ top: 5, right: 10, left: 0, bottom: 5 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-            <XAxis
-              dataKey="month"
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              tickLine={false}
-              axisLine={{ stroke: "#e2e8f0" }}
-            />
-            <YAxis
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(value) => formatNumber(value)}
-              width={55}
-            />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend
-              wrapperStyle={{ fontSize: "12px", paddingTop: "12px" }}
-              iconType="circle"
-              iconSize={8}
-            />
-            {channels.map((ch, index) => (
-              <Bar
-                key={ch.id}
-                dataKey={ch.id}
-                name={ch.title}
-                fill={COLORS[index % COLORS.length]}
-                radius={[4, 4, 0, 0]}
-                maxBarSize={50}
+      {chartVisible && (
+        <div className="h-[360px] w-full pt-2">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart
+              data={chartData}
+              margin={{ top: 5, right: 15, left: 0, bottom: 5 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#F1F4FF" vertical={false} />
+              <XAxis
+                dataKey="month"
+                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tickLine={false}
+                axisLine={{ stroke: "#E5EAF4" }}
               />
-            ))}
-          </BarChart>
-        </ResponsiveContainer>
-      </div>}
+              <YAxis
+                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(value) => formatNumber(value)}
+                width={52}
+              />
+              <Tooltip content={<CustomTooltip />} />
+              <Legend
+                wrapperStyle={{ fontSize: "12px", paddingTop: "14px" }}
+                iconType="circle"
+                iconSize={8}
+              />
+              {channels.map((ch, index) => (
+                <Bar
+                  key={ch.id}
+                  dataKey={ch.id}
+                  name={ch.title}
+                  fill={CHANNEL_COLORS[index % CHANNEL_COLORS.length]}
+                  radius={[4, 4, 0, 0]}
+                  maxBarSize={48}
+                />
+              ))}
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }

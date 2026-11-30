@@ -12,6 +12,7 @@ import {
 } from "recharts";
 import { Eye, EyeOff, TrendingUp } from "lucide-react";
 import { useState } from "react";
+import { CHANNEL_COLORS } from "@/lib/groupTheme";
 
 interface DailyStat {
   date_str: string;
@@ -33,20 +34,8 @@ interface TooltipEntry {
   value?: number | string;
 }
 
-const COLORS = [
-  "#6366f1",
-  "#f43f5e",
-  "#10b981",
-  "#f59e0b",
-  "#3b82f6",
-  "#8b5cf6",
-  "#ec4899",
-  "#14b8a6",
-  "#ef4444",
-  "#84cc16",
-];
-
 function formatNumber(num: number): string {
+  if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B";
   if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + "M";
   if (num >= 1_000) return (num / 1_000).toFixed(1) + "K";
   return num.toLocaleString("vi-VN");
@@ -93,17 +82,19 @@ function CustomTooltip({
   if (!active || !payload?.length) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-      <p className="mb-2 text-xs font-semibold text-slate-500">{formatDate(String(label ?? ""))}</p>
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white p-3.5 shadow-xl">
+      <p className="mb-2 text-xs font-bold text-[#667085]">{formatDate(String(label ?? ""))}</p>
       <div className="space-y-1.5">
         {payload.map((entry, index) => (
-          <div key={`${entry.name || "series"}-${index}`} className="flex items-center gap-2 text-xs">
-            <div
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: entry.color }}
-            />
-            <span className="text-slate-600">{entry.name}:</span>
-            <span className="font-semibold text-slate-900">
+          <div key={`${entry.name || "series"}-${index}`} className="flex items-center justify-between gap-4 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <div
+                className="h-2.5 w-2.5 rounded-full shrink-0"
+                style={{ backgroundColor: entry.color }}
+              />
+              <span className="truncate text-[#475467] max-w-[140px]">{entry.name}:</span>
+            </div>
+            <span className="font-mono font-bold text-[#20263A] tabular-nums">
               +{formatNumber(Number(entry.value ?? 0))}
             </span>
           </div>
@@ -113,30 +104,19 @@ function CustomTooltip({
   );
 }
 
-export default function ViewsChart({
-  channels,
-}: {
-  channels: ChannelWithStats[];
-}) {
+export default function ViewsChart({ channels }: { channels: ChannelWithStats[] }) {
   const [chartVisible, setChartVisible] = useState(true);
-  const hasDailyStats = channels.some((channel) => channel.dailyStats.length > 0);
 
-  if (channels.length === 0 || !hasDailyStats) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white py-16">
-        <div className="mb-3 rounded-full bg-slate-100 p-4">
-          <TrendingUp className="h-8 w-8 text-slate-400" />
-        </div>
-        <p className="text-sm font-medium text-slate-500">
-          {"Ch\u01b0a c\u00f3 d\u1eef li\u1ec7u \u0111\u1ec3 hi\u1ec3n th\u1ecb bi\u1ec3u \u0111\u1ed3"}
-        </p>
-      </div>
-    );
-  }
+  if (channels.length === 0) return null;
+
+  const hasStats = channels.some((c) => c.dailyStats && c.dailyStats.length > 0);
+  if (!hasStats) return null;
 
   const allDates = new Set<string>();
   channels.forEach((channel) => {
-    channel.dailyStats.forEach((stat) => allDates.add(getDateKey(stat.date_str)));
+    channel.dailyStats.forEach((stat) => {
+      allDates.add(getDateKey(stat.date_str));
+    });
   });
   const sortedDates = Array.from(allDates).sort();
   const recentDates = sortedDates.slice(-30);
@@ -144,7 +124,7 @@ export default function ViewsChart({
   const chartData = recentDates.map((date) => {
     const entry: Record<string, string | number> = {
       date,
-      formattedDate: formatDate(date)
+      formattedDate: formatDate(date),
     };
     channels.forEach((channel) => {
       const stat = channel.dailyStats.find((s) => getDateKey(s.date_str) === date);
@@ -154,66 +134,69 @@ export default function ViewsChart({
   });
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white p-5 shadow-[0_2px_8px_rgba(32,38,58,0.03)]">
       <div className="mb-4 flex items-center justify-between gap-3">
-        <h3 className="flex items-center gap-2 text-sm font-semibold text-slate-700">
-          <TrendingUp className="h-4 w-4 text-indigo-500" />
-          {"So s\u00e1nh Views t\u0103ng th\u00eam h\u00e0ng ng\u00e0y"}
+        <h3 className="flex items-center gap-2 text-sm font-bold text-[#20263A]">
+          <TrendingUp className="h-4 w-4 text-[#7357FF]" />
+          So sánh Views tăng thêm hàng ngày (30 ngày gần nhất)
         </h3>
         <button
           type="button"
           onClick={() => setChartVisible((visible) => !visible)}
           aria-label={chartVisible ? "Ẩn biểu đồ" : "Hiện biểu đồ"}
-          className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#EEE9FF] hover:text-[#7357FF]"
           title={chartVisible ? "Ẩn biểu đồ" : "Hiện biểu đồ"}
         >
           {chartVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
         </button>
       </div>
-      {chartVisible && <div className="h-[400px] w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart
-            data={chartData}
-            margin={{ top: 5, right: 10, left: 0, bottom: 5 }}
-          >
-            <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-            <XAxis
-              dataKey="date"
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              tickLine={false}
-              axisLine={{ stroke: "#e2e8f0" }}
-              tickFormatter={(value) => formatDate(value)}
-              interval="preserveStartEnd"
-              minTickGap={30}
-            />
-            <YAxis
-              tick={{ fontSize: 11, fill: "#94a3b8" }}
-              tickLine={false}
-              axisLine={false}
-              tickFormatter={(value) => formatNumber(value)}
-              width={55}
-            />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend
-              wrapperStyle={{ fontSize: "12px", paddingTop: "12px" }}
-              iconType="circle"
-              iconSize={8}
-            />
-            {channels.map((channel, index) => (
-              <Line
-                key={channel.id}
-                type="monotone"
-                dataKey={channel.id}
-                name={channel.title}
-                stroke={COLORS[index % COLORS.length]}
-                strokeWidth={2.5}
-                dot={false}
-                activeDot={{ r: 4, strokeWidth: 0 }}
+
+      {chartVisible && (
+        <div className="h-[360px] w-full pt-2">
+          <ResponsiveContainer width="100%" height="100%">
+            <LineChart
+              data={chartData}
+              margin={{ top: 5, right: 15, left: 0, bottom: 5 }}
+            >
+              <CartesianGrid strokeDasharray="3 3" stroke="#F1F4FF" vertical={false} />
+              <XAxis
+                dataKey="date"
+                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tickLine={false}
+                axisLine={{ stroke: "#E5EAF4" }}
+                tickFormatter={(value) => formatDate(value)}
+                interval="preserveStartEnd"
+                minTickGap={28}
               />
-            ))}
-          </LineChart>
-        </ResponsiveContainer>
-      </div>}
+              <YAxis
+                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tickLine={false}
+                axisLine={false}
+                tickFormatter={(value) => formatNumber(value)}
+                width={52}
+              />
+              <Tooltip content={<CustomTooltip />} />
+              <Legend
+                wrapperStyle={{ fontSize: "12px", paddingTop: "14px" }}
+                iconType="circle"
+                iconSize={8}
+              />
+              {channels.map((channel, index) => (
+                <Line
+                  key={channel.id}
+                  type="monotone"
+                  dataKey={channel.id}
+                  name={channel.title}
+                  stroke={CHANNEL_COLORS[index % CHANNEL_COLORS.length]}
+                  strokeWidth={2.2}
+                  dot={false}
+                  activeDot={{ r: 4.5, strokeWidth: 0 }}
+                />
+              ))}
+            </LineChart>
+          </ResponsiveContainer>
+        </div>
+      )}
     </div>
   );
 }

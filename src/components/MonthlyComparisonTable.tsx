@@ -466,61 +466,72 @@ export default function MonthlyComparisonTable({
   if (channels.length === 0) return null;
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white shadow-sm mt-8 w-full overflow-visible">
-      <div className="p-5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+    <div className="rounded-2xl border border-[#E5EAF4] bg-white shadow-[0_2px_8px_rgba(32,38,58,0.03)] w-full overflow-visible">
+      {/* Header Toolbar */}
+      <div className="p-4 sm:p-5 border-b border-[#E5EAF4] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <Calendar className="h-4 w-4 text-indigo-500" />
-          <h3 className="text-sm font-semibold text-slate-700">So sánh Views theo tháng (Gained)</h3>
+          <Calendar className="h-4 w-4 text-[#7357FF]" />
+          <h3 className="text-sm font-bold text-[#20263A]">So sánh Views theo tháng (Gained)</h3>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={exportExcel}
-            className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-emerald-200 hover:bg-emerald-50 hover:text-emerald-700"
-          >
-            <Download className="h-3.5 w-3.5" />
-            Export Excel
-          </button>
-          <div ref={filterRef} className="relative">
-            <button
-              type="button"
-              onClick={() => setShowFilters((value) => !value)}
-              className="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-            >
-              <Filter className="h-3.5 w-3.5" />
-              {getFilterLabel()}
-            </button>
 
-            {showFilters && (
-              <div className="absolute right-0 top-10 z-30 w-80 rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { mode: "all", label: "Tất cả" },
-                    { mode: "last3", label: "3 tháng" },
-                    { mode: "last6", label: "6 tháng" },
-                    { mode: "custom", label: "Tùy chọn" },
-                  ].map((option) => (
-                    <button
-                      key={option.mode}
-                      type="button"
-                      onClick={() =>
-                        updateFilter({
-                          filterMode: option.mode as MonthlyComparisonSettings["filterMode"],
-                        })
-                      }
-                      className={`rounded-lg px-3 py-2 text-xs font-medium transition-colors ${
-                        settings.filterMode === option.mode
-                          ? "bg-indigo-600 text-white"
-                          : "bg-slate-50 text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+          {/* Inline Segmented Filter Buttons */}
+          <div role="group" aria-label="Bộ lọc thời gian" className="flex items-center rounded-xl bg-[#F1F4FF] p-1">
+            {[
+              { mode: "all", label: "Tất cả" },
+              { mode: "last3", label: "3 tháng" },
+              { mode: "last6", label: "6 tháng" },
+              { mode: "custom", label: "Tùy chọn" },
+            ].map((option) => {
+              const isActive = settings.filterMode === option.mode;
+              return (
+                <button
+                  key={option.mode}
+                  type="button"
+                  onClick={() => {
+                    updateFilter({
+                      filterMode: option.mode as MonthlyComparisonSettings["filterMode"],
+                    });
+                    if (option.mode === "custom") {
+                      setShowFilters(true);
+                    } else {
+                      setShowFilters(false);
+                      setActiveMonthPicker(null);
+                    }
+                  }}
+                  className={`rounded-lg px-2.5 sm:px-3 py-1.5 text-xs font-semibold transition-all ${
+                    isActive
+                      ? "bg-white text-[#7357FF] shadow-xs"
+                      : "text-[#667085] hover:text-[#20263A]"
+                  }`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+          </div>
 
-                {settings.filterMode === "custom" && (
-                  <div className="mt-3 grid grid-cols-2 gap-2">
+          {/* Custom Date Range Popover */}
+          {settings.filterMode === "custom" && (
+            <div ref={filterRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setShowFilters((value) => !value)}
+                className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  showFilters
+                    ? "border-[#D7CCFF] bg-[#EEE9FF] text-[#7357FF]"
+                    : "border-[#E5EAF4] bg-white text-[#475467] hover:bg-[#F7F9FF]"
+                }`}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                {settings.customStartMonth || settings.customEndMonth
+                  ? `${settings.customStartMonth ? formatMonthLabel(settings.customStartMonth) : "…"} → ${settings.customEndMonth ? formatMonthLabel(settings.customEndMonth) : "…"}`
+                  : "Chọn tháng"}
+              </button>
+
+              {showFilters && (
+                <div className="absolute right-0 top-10 z-30 w-72 sm:w-80 rounded-2xl border border-[#E5EAF4] bg-white p-3.5 shadow-xl">
+                  <div className="grid grid-cols-2 gap-2">
                     <MonthPickerField
                       label="Từ tháng"
                       value={settings.customStartMonth}
@@ -545,10 +556,19 @@ export default function MonthlyComparisonTable({
                       onChange={(month) => updateCustomMonth("customEndMonth", month)}
                     />
                   </div>
-                )}
-              </div>
-            )}
-          </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={exportExcel}
+            className="flex items-center gap-1.5 rounded-xl border border-[#E5EAF4] bg-white px-3 py-1.5 text-xs font-semibold text-[#667085] transition-colors hover:border-[#D7CCFF] hover:bg-[#F7F9FF] hover:text-[#7357FF]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            <span>Xuất Excel</span>
+          </button>
         </div>
       </div>
       
@@ -558,78 +578,83 @@ export default function MonthlyComparisonTable({
       >
         <table className="min-w-full text-sm border-collapse table-auto">
           <thead>
-            <tr className="bg-slate-50/80 border-b border-slate-100">
-              <th className="sticky left-0 z-10 bg-slate-50/95 px-5 py-3 text-left text-xs font-semibold uppercase tracking-wider text-slate-500 border-r border-slate-100 min-w-[200px] backdrop-blur-sm">
+            <tr className="bg-[#F7F9FF] border-b border-[#E5EAF4]">
+              <th className="sticky left-0 z-10 bg-[#F7F9FF] px-5 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#667085] border-r border-[#E5EAF4] min-w-[200px]">
                 Kênh
               </th>
               {visibleMonths.map((month) => (
-                <th key={month} className="px-5 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500 min-w-[100px] border-r border-slate-100">
+                <th key={month} className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-[#667085] min-w-[105px] border-r border-[#E5EAF4]">
                   <button
                     type="button"
                     onClick={() => handleSortMonth(month)}
-                    className="mx-auto flex items-center justify-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
+                    className="mx-auto flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-[#EEE9FF] hover:text-[#7357FF]"
                     title={`Sắp xếp theo ${formatMonthLabel(month)}`}
                   >
-                    {formatMonthLabel(month)}
+                    <span>{formatMonthLabel(month)}</span>
                     {settings.sortMonth === month && settings.sortDirection === "desc" ? (
-                      <ChevronDown className="h-3.5 w-3.5 text-indigo-600" />
+                      <ChevronDown className="h-3.5 w-3.5 text-[#7357FF]" />
                     ) : settings.sortMonth === month && settings.sortDirection === "asc" ? (
-                      <ChevronUp className="h-3.5 w-3.5 text-indigo-600" />
+                      <ChevronUp className="h-3.5 w-3.5 text-[#7357FF]" />
                     ) : (
-                      <ChevronsUpDown className="h-3.5 w-3.5 text-slate-300" />
+                      <ChevronsUpDown className="h-3 w-3 text-[#CBD5E1]" />
                     )}
                   </button>
                 </th>
               ))}
-              <th className="px-5 py-3 text-center text-xs font-semibold uppercase tracking-wider text-slate-500 min-w-[120px]">
+              <th className="px-5 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-[#667085] min-w-[125px]">
                 <button
                   type="button"
                   onClick={handleSortViews30Days}
-                  className="mx-auto flex items-center justify-center gap-1 rounded-md px-2 py-1 transition-colors hover:bg-indigo-50 hover:text-indigo-700"
+                  className="mx-auto flex items-center justify-center gap-1 rounded-lg px-2 py-1 transition-colors hover:bg-[#EEE9FF] hover:text-[#7357FF]"
                   title="Sắp xếp theo Views 30 ngày"
                 >
-                  Views 30 ngày
+                  <span>Views 30 ngày</span>
                   {views30DaysSortDirection === "desc" ? (
-                    <ChevronDown className="h-3.5 w-3.5 text-indigo-600" />
+                    <ChevronDown className="h-3.5 w-3.5 text-[#7357FF]" />
                   ) : views30DaysSortDirection === "asc" ? (
-                    <ChevronUp className="h-3.5 w-3.5 text-indigo-600" />
+                    <ChevronUp className="h-3.5 w-3.5 text-[#7357FF]" />
                   ) : (
-                    <ChevronsUpDown className="h-3.5 w-3.5 text-slate-300" />
+                    <ChevronsUpDown className="h-3 w-3 text-[#CBD5E1]" />
                   )}
                 </button>
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-[#F1F4FF]">
             {displayChannels.map((channel) => (
-              <tr key={channel.id} className="border-b border-slate-50 last:border-0 hover:bg-slate-50/50 transition-colors">
-                <td className="sticky left-0 z-10 bg-white/95 px-5 py-4 font-semibold text-slate-700 border-r border-slate-100 backdrop-blur-sm">
-                  <div className="flex items-center gap-3">
+              <tr key={channel.id} className="hover:bg-[#F7F9FF] transition-colors">
+                <td className="sticky left-0 z-10 bg-white px-5 py-3.5 font-bold text-[#20263A] border-r border-[#E5EAF4]">
+                  <div className="flex items-center gap-2.5">
                     {channel.logo_url && (
-                      <div className="relative h-6 w-6 rounded-full overflow-hidden border border-slate-200 shrink-0">
-                        <Image src={channel.logo_url} alt="" fill className="object-cover" />
+                      <div className="relative h-6 w-6 rounded-full overflow-hidden border border-[#E5EAF4] shrink-0 bg-[#F1F4FF]">
+                        <Image src={channel.logo_url} alt="" fill className="object-cover" sizes="24px" />
                       </div>
                     )}
-                    <span className="truncate max-w-[150px]">{channel.title}</span>
+                    <span className="truncate max-w-[160px] text-xs">{channel.title}</span>
                   </div>
                 </td>
                 {visibleMonths.map((month) => {
                   const gained = channelData[channel.id][month] || 0;
                   return (
-                    <td key={month} className="px-5 py-4 text-center font-mono text-slate-600 border-r border-slate-50">
+                    <td key={month} className="px-4 py-3 text-center font-mono border-r border-[#F1F4FF] tabular-nums">
                       {gained > 0 ? (
-                        <span className="text-indigo-600 font-bold">+{formatNumber(gained)}</span>
+                        <span
+                          className="inline-block px-2 py-0.5 text-xs font-semibold tabular-nums text-[#20263A]"
+                          title={`${gained.toLocaleString("vi-VN")} lượt xem`}
+                        >
+                          +{formatNumber(gained)}
+                        </span>
                       ) : (
-                        <span className="text-slate-300">0</span>
+                        <span className="text-[#CBD5E1]">0</span>
                       )}
                     </td>
                   );
                 })}
-                <td className="px-5 py-4 text-center font-mono text-slate-600">
+                <td className="px-5 py-3 text-center font-mono tabular-nums">
                   {channel.views30Days > 0 ? (
-                    <span className="font-bold text-emerald-600">+{formatNumber(channel.views30Days)}</span>
+                    <span className="font-bold text-[#20263A] text-xs">+{formatNumber(channel.views30Days)}</span>
                   ) : (
-                    <span className="text-slate-300">0</span>
+                    <span className="text-[#CBD5E1]">0</span>
                   )}
                 </td>
               </tr>

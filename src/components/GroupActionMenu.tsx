@@ -270,7 +270,7 @@ export default function GroupActionMenu({
                   type="text"
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-900 transition-colors focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                  className="w-full rounded-xl border border-[#E5EAF4] bg-slate-50 px-4 py-2.5 text-sm text-[#20263A] transition-colors focus:border-[#7357FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7357FF]/20"
                   placeholder="Ví dụ: Kênh Game 2024"
                   autoFocus
                 />
@@ -280,7 +280,7 @@ export default function GroupActionMenu({
                 <button
                   type="button"
                   onClick={() => setIsRenameOpen(false)}
-                  className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-500 hover:bg-slate-100"
+                  className="rounded-xl px-4 py-2.5 text-sm font-semibold text-[#667085] hover:bg-slate-100 transition-colors"
                   disabled={isPending}
                 >
                   Hủy
@@ -288,7 +288,7 @@ export default function GroupActionMenu({
                 <button
                   type="submit"
                   disabled={!newName.trim() || newName === groupName || isPending}
-                  className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#7357FF] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#6344EE] disabled:opacity-50 transition-colors"
                 >
                   {isPending && <Loader2 className="h-4 w-4 animate-spin" />}
                   Lưu thay đổi
@@ -323,14 +323,14 @@ export default function GroupActionMenu({
                 type="email"
                 value={shareEmail}
                 onChange={(event) => setShareEmail(event.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm text-slate-900 transition-colors focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="w-full rounded-xl border border-[#E5EAF4] bg-slate-50 px-4 py-2.5 text-sm text-[#20263A] transition-colors focus:border-[#7357FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7357FF]/20"
                 placeholder="email@example.com"
                 disabled={isShareLoading}
               />
               <select
                 value={shareRole}
                 onChange={(event) => setShareRole(event.target.value as GroupShareRoleValue)}
-                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-900 focus:border-indigo-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                className="rounded-xl border border-[#E5EAF4] bg-slate-50 px-3 py-2.5 text-sm text-[#20263A] focus:border-[#7357FF] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#7357FF]/20"
                 disabled={isShareLoading}
               >
                 <option value="VIEWER">Xem</option>
@@ -339,7 +339,7 @@ export default function GroupActionMenu({
               <button
                 type="submit"
                 disabled={!shareEmail.trim() || isShareLoading}
-                className="inline-flex items-center justify-center rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-50"
+                className="inline-flex items-center justify-center rounded-xl bg-[#7357FF] px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[#6344EE] disabled:opacity-50 transition-colors"
               >
                 {isShareLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : "Thêm"}
               </button>
@@ -410,7 +410,7 @@ export default function GroupActionMenu({
             <div className="relative grid grid-cols-5 gap-3 sm:grid-cols-5">
               {isPending && (
                 <div className="absolute inset-0 z-10 flex items-center justify-center rounded-xl bg-white/50 backdrop-blur-[2px]">
-                  <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
+                  <Loader2 className="h-8 w-8 animate-spin text-[#7357FF]" />
                 </div>
               )}
 
@@ -426,7 +426,7 @@ export default function GroupActionMenu({
                     disabled={isPending}
                     className={`relative flex aspect-square items-center justify-center rounded-xl border-2 text-white shadow-sm transition-all hover:scale-105 bg-gradient-to-br ${gradient} ${
                       isActive
-                        ? "z-10 scale-110 border-slate-900 ring-2 ring-indigo-500 ring-offset-2"
+                        ? "z-10 scale-110 border-slate-900 ring-2 ring-[#7357FF] ring-offset-2"
                         : "border-transparent opacity-80 hover:opacity-100"
                     }`}
                   >
