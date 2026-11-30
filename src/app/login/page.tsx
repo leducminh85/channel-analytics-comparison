@@ -3,7 +3,8 @@
 import { signIn } from "next-auth/react";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, CirclePlay, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
+import BrandMark from "@/components/BrandMark";
+import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from "lucide-react";
 
 function getSafeCallbackUrl() {
   if (typeof window === "undefined") return "/dashboard";
@@ -78,9 +79,7 @@ export default function LoginPage() {
     <div className="flex min-h-screen">
       <div className="hidden flex-col justify-between bg-gradient-to-br from-[#7357FF] via-[#6344EE] to-[#4F35C2] p-12 text-white lg:flex lg:w-1/2">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/20 backdrop-blur-sm">
-            <CirclePlay className="h-5 w-5" />
-          </div>
+          <BrandMark className="h-10 w-10" inverted />
           <span className="text-lg font-bold tracking-tight">Channel Compare</span>
         </div>
 
@@ -115,9 +114,7 @@ export default function LoginPage() {
       <div className="flex w-full flex-col items-center justify-center px-6 lg:w-1/2">
         <div className="w-full max-w-sm">
           <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#7357FF]">
-              <CirclePlay className="h-5 w-5 text-white" />
-            </div>
+            <BrandMark className="h-10 w-10" />
             <span className="text-lg font-bold text-slate-900">Channel Compare</span>
           </div>
 

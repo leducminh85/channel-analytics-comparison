@@ -2,7 +2,8 @@
 
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { CirclePlay, Menu, PanelLeftOpen } from "lucide-react";
+import { Menu, PanelLeftOpen } from "lucide-react";
+import BrandMark from "@/components/BrandMark";
 import Sidebar from "@/components/Sidebar";
 
 const sidebarStorageKey = "channelCompare.sidebarOpen";
@@ -86,9 +87,7 @@ export default function AppShell({
           <Menu className="h-5 w-5" />
         </button>
         <span className="flex items-center gap-2 text-sm font-bold text-[#20263A]">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#7357FF] text-white">
-            <CirclePlay className="h-4 w-4" />
-          </span>
+          <BrandMark className="h-7 w-7" />
           Channel Compare
         </span>
       </header>

@@ -6,13 +6,14 @@ import {
   LayoutDashboard,
   LogOut,
   ChevronRight,
-  CirclePlay,
   Shield,
+  FolderKanban,
   PanelLeftClose,
   X,
 } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import { getGroupVisual } from "@/lib/groupTheme";
+import BrandMark from "@/components/BrandMark";
 
 interface CompareGroup {
   id: string;
@@ -57,9 +58,7 @@ export default function Sidebar({
     >
       {/* Brand Header */}
       <div className="flex items-center gap-3 border-b border-[#E5EAF4] px-5 py-4">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#7357FF] to-[#927BFF] shadow-sm shadow-[#7357FF]/20">
-          <CirclePlay className="h-5 w-5 text-white" />
-        </div>
+        <BrandMark className="h-9 w-9" />
         <div className="min-w-0 flex-1">
           <h1 className="text-sm font-bold tracking-tight text-[#20263A]">
             Channel Compare
@@ -113,6 +112,24 @@ export default function Sidebar({
               }`}
             />
             Quản trị viên
+          </Link>
+        )}
+
+        {isAdmin && (
+          <Link
+            href="/admin/groups"
+            className={`group mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+              pathname === "/admin/groups"
+                ? "bg-[#EEE9FF] text-[#7357FF] font-semibold shadow-xs"
+                : "text-[#667085] hover:bg-[#F7F9FF] hover:text-[#20263A]"
+            }`}
+          >
+            <FolderKanban
+              className={`h-[18px] w-[18px] transition-colors ${
+                pathname === "/admin/groups" ? "text-[#7357FF]" : "text-[#667085] group-hover:text-[#20263A]"
+              }`}
+            />
+            Tất cả nhóm
           </Link>
         )}
 
