@@ -35,7 +35,7 @@ export async function listChannelVideos(input: { channelId?: string; groupId?: s
   scope = { ...scope, durationSeconds: { gt: MIN_VIDEO_DURATION_SECONDS } };
   const where: Prisma.ChannelVideoWhereInput = {
     ...scope,
-    ...(input.breakoutOnly ? { breakoutScore: { gt: 2 } } : {}),
+    ...(input.breakoutOnly ? { outlierScore: { gt: 2 } } : {}),
     ...((input.startDate || input.endDate) ? { publishedAt: publicationRange(input.startDate, input.endDate) } : {}),
     ...(input.search?.trim() ? { title: { contains: input.search.trim().slice(0, 200), mode: "insensitive" } } : {}),
   };
@@ -56,17 +56,17 @@ export async function listChannelVideos(input: { channelId?: string; groupId?: s
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(input.page) || 1)));
   const orderBy: Prisma.ChannelVideoOrderByWithRelationInput[] = input.breakoutOnly && input.sort === "breakout"
-    ? [{ breakoutScore: { sort: "desc", nulls: "last" } }, { id: "desc" }]
+    ? [{ outlierScore: { sort: "desc", nulls: "last" } }, { id: "desc" }]
     : input.sort === "views"
     ? [{ viewCount: "desc" }, { id: "desc" }]
     : [{ publishedAt: { sort: input.sort === "oldest" ? "asc" : "desc", nulls: "last" } }, { id: "desc" }];
   const videos = await prisma.channelVideo.findMany({
     where, orderBy, skip: (page - 1) * pageSize, take: pageSize,
-    select: { id: true, channelId: true, channel: { select: { id: true, title: true, logo_url: true } }, title: true, thumbnail: true, durationSeconds: true, viewCount: true, publishedAt: true, breakoutScore: true },
+    select: { id: true, channelId: true, channel: { select: { id: true, title: true, logo_url: true } }, title: true, thumbnail: true, durationSeconds: true, viewCount: true, publishedAt: true, outlierScore: true },
   });
   const stale = Boolean(sync && ACTIVE_SYNC_STATUSES.includes(sync.status) && sync.heartbeatAt.getTime() < Date.now() - SYNC_LEASE_MS);
   return {
-    videos: videos.map(video => ({ ...video, viewCount: video.viewCount.toString(), publishedAt: video.publishedAt?.toISOString() || null })),
+    videos: videos.map(({ outlierScore, ...video }) => ({ ...video, breakoutScore: outlierScore, viewCount: video.viewCount.toString(), publishedAt: video.publishedAt?.toISOString() || null })),
     total, saved, page, pages,
     isSyncing: pendingTasks.length > 0 || activeGroupSyncs > 0 || Boolean(sync && ACTIVE_SYNC_STATUSES.includes(sync.status) && !stale),
     sync: pendingTasks.length ? { status: "RUNNING", processed: pendingTasks[0].processed, error: pendingTasks[0].error, completedAt: null } : sync ? {

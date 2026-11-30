@@ -1,10 +1,10 @@
 import type { UpdateTask } from "@prisma/client";
 import prisma from "./prisma";
 import { getChannelStats } from "./services/youtube";
-import { getVidiqStats, getVidiqVideoMetrics, restoreVidiqCooldowns, VidiqRetryError, vidiqCooldowns } from "./services/vidiq";
+import { getVidiqStats, restoreVidiqCooldowns, VidiqRetryError, vidiqCooldowns } from "./services/vidiq";
 import { fetchVideoPage } from "./services/youtubeVideos";
 import { persistVidiqStats } from "./services/persistStats";
-import { normalizeVideoMetrics } from "./videoFilters";
+import { refreshChannelBreakoutScores } from "./breakoutScore";
 import { ENQUEUE_LOCK } from "./updateQueue";
 
 function today(date: Date | null) {
@@ -78,20 +78,12 @@ export async function processUpdateTask(task: UpdateTask) {
         }, update: { status: "RUNNING", processed: task.processed + page.videos.length, heartbeatAt: new Date(), error: null, runId: task.jobId } });
       }, { timeout: 30000 });
     } else {
-      const videos = await prisma.channelVideo.findMany({ where: { channelId: channel.id, id: { gt: task.metricCursor }, durationSeconds: { gt: 180 } }, orderBy: { id: "asc" }, take: 30, select: { id: true } });
-      if (!videos.length) {
-        await prisma.$transaction([
-          prisma.updateTask.updateMany({ where: { id: task.id, OR: [{ fullUpdate: false }, { statsComplete: true }] }, data: { ...checkpoint, status: "COMPLETED" } }),
-          prisma.channelVideoSync.upsert({ where: { channelId: channel.id }, create: { channelId: channel.id, status: "COMPLETED", completedAt: new Date() }, update: { status: "COMPLETED", completedAt: new Date(), heartbeatAt: new Date(), error: null } }),
-        ]);
-      } else {
-        const ids = videos.map(v => v.id);
-        const scores = normalizeVideoMetrics(await getVidiqVideoMetrics(ids), ids);
-        await prisma.$transaction(async tx => {
-          for (const [id, breakoutScore] of scores) await tx.channelVideo.updateMany({ where: { id, channelId: channel.id }, data: { breakoutScore, metricsUpdatedAt: new Date() } });
-          await tx.updateTask.update({ where: { id: task.id }, data: { ...checkpoint, metricCursor: ids[ids.length - 1] } });
-        }, { timeout: 30000 });
-      }
+      // Breakout scores are computed locally from stored view counts; no VidIQ account needed.
+      await refreshChannelBreakoutScores(prisma, channel.id);
+      await prisma.$transaction([
+        prisma.updateTask.updateMany({ where: { id: task.id, OR: [{ fullUpdate: false }, { statsComplete: true }] }, data: { ...checkpoint, status: "COMPLETED" } }),
+        prisma.channelVideoSync.upsert({ where: { channelId: channel.id }, create: { channelId: channel.id, status: "COMPLETED", completedAt: new Date() }, update: { status: "COMPLETED", completedAt: new Date(), heartbeatAt: new Date(), error: null } }),
+      ]);
     }
   } catch (error) {
     const attempts = task.attempts + 1;

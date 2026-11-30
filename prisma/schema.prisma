@@ -130,7 +130,8 @@ model ChannelVideo {
   thumbnail        String?
   description      String   @default("")
   durationSeconds  Int?
-  breakoutScore    Float?
+  breakoutScore    Float? // Legacy VidIQ score, no longer written
+  outlierScore     Float? // In-house breakout score (src/lib/breakoutScore.ts)
   metricsUpdatedAt DateTime?
   viewCount        BigInt   @default(0)
   publishedAt      DateTime?

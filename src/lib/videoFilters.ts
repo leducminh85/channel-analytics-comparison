@@ -12,14 +12,3 @@ export function publicationRange(start?: string, end?: string) {
   return { ...(from ? { gte: from } : {}), ...(until ? { lt: new Date(until.getTime() + 86400000) } : {}) };
 }
 
-export function normalizeVideoMetrics(payload: unknown, ids: string[]): Map<string, number | null> {
-  if (!payload || typeof payload !== "object" || !("data" in payload) || !Array.isArray(payload.data)) throw new Error("VidIQ trả dữ liệu điểm đột biến không hợp lệ.");
-  const allowed = new Set(ids);
-  const scores = new Map<string, number | null>();
-  for (const item of payload.data) {
-    if (!item || typeof item.video_id !== "string" || !allowed.has(item.video_id)) continue;
-    const score = item.breakout_score;
-    if (score === null || (typeof score === "number" && Number.isFinite(score) && score >= 0)) scores.set(item.video_id, score);
-  }
-  return scores;
-}

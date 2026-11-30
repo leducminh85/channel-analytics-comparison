@@ -47,7 +47,6 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     assert.equal((await prisma.updateTask.findFirstOrThrow({ where: { jobId: laterDay.jobId } })).statsComplete, false);
     await prisma.updateJob.delete({ where: { id: laterDay.jobId } });
     const youtube = require('../.worker/lib/services/youtubeVideos.js');
-    const vidiq = require('../.worker/lib/services/vidiq.js');
     youtube.fetchVideoPage = async (_id, token) => ({ playlistId: 'uploads', nextPageToken: token ? '' : 'page2', videos: [{ id: token ? 'video-b' : 'video-a', title: 'Video', description: '', durationSeconds: 300, viewCount: 42n, syncedAt: new Date() }] });
     await processUpdateTask(task);
     assert.equal((await prisma.updateTask.findFirstOrThrow()).pageToken, 'page2');
@@ -57,18 +56,10 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     await processUpdateTask(await prisma.updateTask.findFirstOrThrow());
     assert.equal(await prisma.channelVideo.count(), 2);
     assert.equal((await prisma.updateTask.findFirstOrThrow()).stage, 'METRICS');
-    vidiq.getVidiqVideoMetrics = async () => { throw new vidiq.VidiqRetryError(3600000); };
-    const before = Date.now();
+    // Breakout scores are computed locally in one step; two videos are too few to score.
     await processUpdateTask(await prisma.updateTask.findFirstOrThrow());
-    task = await prisma.updateTask.findFirstOrThrow();
-    assert.equal(task.status, 'QUEUED');
-    assert.equal(task.metricCursor, '');
-    assert.ok(task.availableAt.getTime() >= before + 3600000);
-    vidiq.getVidiqVideoMetrics = async ids => ({ data: ids.map(video_id => ({ video_id, breakout_score: 3 })) });
-    await processUpdateTask(task);
-    task = await prisma.updateTask.findFirstOrThrow();
-    assert.equal(task.metricCursor, 'video-b');
-    await processUpdateTask(task);
+    assert.equal((await prisma.updateTask.findFirstOrThrow()).status, 'COMPLETED');
+    assert.equal(await prisma.channelVideo.count({ where: { metricsUpdatedAt: { not: null }, outlierScore: null } }), 2);
     await finishJobIfReady(jobId);
     assert.equal((await prisma.updateJob.findUniqueOrThrow({ where: { id: jobId } })).status, 'COMPLETED');
     assert.equal((await enqueueUpdates('DAILY', undefined, '2026-10-19')).jobId, jobId);
