@@ -95,9 +95,6 @@ export default function GroupDetailClient({
                   {channels.length} kênh
                 </span>
               </div>
-              <p className="mt-0.5 text-xs font-medium text-[#667085]">
-                Đối chiếu và phân tích hiệu suất các kênh YouTube
-              </p>
             </div>
           </div>
 

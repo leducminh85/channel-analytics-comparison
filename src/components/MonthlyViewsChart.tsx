@@ -135,12 +135,12 @@ export default function MonthlyViewsChart({
               <CartesianGrid strokeDasharray="3 3" stroke="#F1F4FF" vertical={false} />
               <XAxis
                 dataKey="month"
-                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tick={{ fontSize: 12, fill: "#8A94A6" }}
                 tickLine={false}
                 axisLine={{ stroke: "#E5EAF4" }}
               />
               <YAxis
-                tick={{ fontSize: 11, fill: "#8A94A6" }}
+                tick={{ fontSize: 12, fill: "#8A94A6" }}
                 tickLine={false}
                 axisLine={false}
                 tickFormatter={(value) => formatNumber(value)}

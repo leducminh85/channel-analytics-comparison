@@ -431,7 +431,7 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
         <div className="mt-4 rounded-xl border border-[#E5EAF4] bg-[#F7F9FF] p-3">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-xs font-bold text-[#667085]">Đường dẫn tìm được</p>
-            <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-[#667085] border border-[#E5EAF4]">
+            <span className="rounded-full bg-white px-2 py-0.5 text-[12px] font-bold text-[#667085] border border-[#E5EAF4]">
               {activeUrls.length} đường dẫn
             </span>
           </div>

@@ -86,7 +86,7 @@ export default function DashboardClient({
                   {group.name}
                 </h3>
                 {group.accessRole !== "OWNER" && group.owner && (
-                  <p className="truncate text-[11px] font-medium text-[#667085]">
+                  <p className="truncate text-[12px] font-medium text-[#667085]">
                     Chia sẻ bởi {group.owner.name || group.owner.email || "chủ"}
                   </p>
                 )}
@@ -122,14 +122,14 @@ export default function DashboardClient({
                   </div>
                 ))}
                 {logos.length > 4 && (
-                  <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-[#F1F4FF] text-[10px] font-bold text-[#667085] ring-1 ring-white">
+                  <div className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-[#F1F4FF] text-[12px] font-bold text-[#667085] ring-1 ring-white">
                     +{logos.length - 4}
                   </div>
                 )}
               </div>
             ) : null}
 
-            <span className="rounded-lg bg-[#F7F9FF] px-2 py-0.5 text-xs font-semibold text-[#667085]">
+            <span className="whitespace-nowrap rounded-lg bg-[#F7F9FF] px-2 py-0.5 text-xs font-semibold text-[#667085]">
               {channelCount} kênh
             </span>
           </div>
@@ -151,9 +151,6 @@ export default function DashboardClient({
           <h1 className="text-2xl font-extrabold tracking-tight text-[#20263A]">
             Dashboard
           </h1>
-          <p className="mt-0.5 text-xs font-medium text-[#667085]">
-            Chào mừng trở lại, <span className="font-semibold text-[#20263A]">{userName}</span>
-          </p>
         </div>
 
         <button

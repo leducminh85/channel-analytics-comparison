@@ -579,11 +579,11 @@ export default function MonthlyComparisonTable({
         <table className="min-w-full text-sm border-collapse table-auto">
           <thead>
             <tr className="bg-[#F7F9FF] border-b border-[#E5EAF4]">
-              <th className="sticky left-0 z-10 bg-[#F7F9FF] px-5 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#667085] border-r border-[#E5EAF4] min-w-[200px]">
+              <th className="sticky left-0 z-10 bg-[#F7F9FF] px-5 py-3 text-left text-[12px] font-bold uppercase tracking-wider text-[#667085] border-r border-[#E5EAF4] min-w-[200px]">
                 Kênh
               </th>
               {visibleMonths.map((month) => (
-                <th key={month} className="px-4 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-[#667085] min-w-[105px] border-r border-[#E5EAF4]">
+                <th key={month} className="px-4 py-3 text-center text-[12px] font-bold uppercase tracking-wider text-[#667085] min-w-[105px] border-r border-[#E5EAF4]">
                   <button
                     type="button"
                     onClick={() => handleSortMonth(month)}
@@ -601,7 +601,7 @@ export default function MonthlyComparisonTable({
                   </button>
                 </th>
               ))}
-              <th className="px-5 py-3 text-center text-[11px] font-bold uppercase tracking-wider text-[#667085] min-w-[125px]">
+              <th className="px-5 py-3 text-center text-[12px] font-bold uppercase tracking-wider text-[#667085] min-w-[125px]">
                 <button
                   type="button"
                   onClick={handleSortViews30Days}

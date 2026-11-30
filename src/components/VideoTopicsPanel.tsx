@@ -50,13 +50,13 @@ function TagVideos({ groupId, channelId, months, tag }: { groupId: string; chann
             </div>
             <div className="min-w-0 flex-1">
               <p className="line-clamp-2 text-xs font-semibold text-[#20263A] group-hover:text-[#7357FF]">{video.title}</p>
-              <p className="mt-1 text-[11px] text-[#667085]">
+              <p className="mt-1 text-[12px] text-[#667085]">
                 {compact.format(Number(video.viewCount))} view · {video.channel.title}
                 {video.topicSource === "TITLE" && <span title="Video không có phụ đề, tag được phân tích từ tiêu đề và mô tả"> · từ tiêu đề</span>}
               </p>
               <p className="mt-1 flex flex-wrap gap-1">
                 {video.topicTags.map(t => (
-                  <span key={t.tag} className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${t.tag === tag ? "bg-[#EEE9FF] text-[#7357FF]" : "bg-[#F1F4FF] text-[#475467]"}`}>{t.label}</span>
+                  <span key={t.tag} className={`rounded-md px-1.5 py-0.5 text-[12px] font-medium ${t.tag === tag ? "bg-[#EEE9FF] text-[#7357FF]" : "bg-[#F1F4FF] text-[#475467]"}`}>{t.label}</span>
                 ))}
               </p>
             </div>
@@ -135,7 +135,7 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
         ) : (
           <table className="w-full text-left text-xs">
             <thead>
-              <tr className="border-b border-[#E5EAF4] text-[11px] uppercase tracking-wide text-[#8A94A6]">
+              <tr className="border-b border-[#E5EAF4] text-[12px] uppercase tracking-wide text-[#8A94A6]">
                 <th className="w-12 py-2 pl-1 font-semibold">Hạng</th>
                 <th className="py-2 font-semibold">Tag</th>
                 <th className="w-[45%] py-2 pr-1 text-right font-semibold">Tổng view</th>

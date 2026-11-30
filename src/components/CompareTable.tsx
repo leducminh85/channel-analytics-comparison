@@ -173,7 +173,7 @@ export default function CompareTable({
     const isActive = sortKey === sortKeyName;
     return (
       <th
-        className={`whitespace-nowrap px-4 py-3 text-${align} text-[11px] font-bold uppercase tracking-wider text-[#667085]`}
+        className={`whitespace-nowrap px-4 py-3 text-${align} text-[12px] font-bold uppercase tracking-wider text-[#667085]`}
       >
         <button
           type="button"
@@ -206,9 +206,6 @@ export default function CompareTable({
           <h2 className="text-sm font-bold text-[#20263A]">
             Bảng so sánh tổng quan
           </h2>
-          <span className="rounded-full bg-[#F1F4FF] px-2 py-0.5 text-xs font-semibold text-[#667085]">
-            {channels.length} kênh
-          </span>
         </div>
 
         <button
@@ -302,7 +299,7 @@ export default function CompareTable({
                     ["Subscriber", channel.subscriberCount],
                   ] as const).map(([label, value]) => (
                     <div key={label} className="min-w-0">
-                      <dt className="text-[11px] text-[#667085]">{label}</dt>
+                      <dt className="text-[12px] text-[#667085]">{label}</dt>
                       <dd className="font-mono font-semibold tabular-nums text-[#20263A]" title={value.toLocaleString("vi-VN")}>
                         {formatNumber(value)}
                       </dd>

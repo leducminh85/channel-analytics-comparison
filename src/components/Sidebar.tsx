@@ -64,7 +64,6 @@ export default function Sidebar({
           <h1 className="text-sm font-bold tracking-tight text-[#20263A]">
             Channel Compare
           </h1>
-          <p className="text-[11px] font-medium text-[#667085]">YouTube Analytics</p>
         </div>
         {onToggle && (
           <button
@@ -120,10 +119,10 @@ export default function Sidebar({
         {/* Groups Section */}
         <div className="mt-5">
           <div className="flex items-center justify-between px-3 mb-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#8A94A6]">
+            <p className="text-[12px] font-bold uppercase tracking-wider text-[#8A94A6]">
               Nhóm so sánh
             </p>
-            <span className="rounded-full bg-[#F1F4FF] px-2 py-0.5 text-[10px] font-bold text-[#667085]">
+            <span className="rounded-full bg-[#F1F4FF] px-2 py-0.5 text-[12px] font-bold text-[#667085]">
               {groups.length}
             </span>
           </div>
@@ -138,10 +137,8 @@ export default function Sidebar({
             {groups.map((group) => {
               const isActive = pathname === `/group/${group.id}`;
               const isOwner = group.accessRole === "OWNER" || !group.accessRole;
-              const accessLabel = isOwner ? "Chủ" : "Chia sẻ";
-
               // Visual icon & color
-              const { Icon, gradient, palette } = getGroupVisual(group);
+              const { Icon, gradient } = getGroupVisual(group);
 
               return (
                 <Link
@@ -165,20 +162,16 @@ export default function Sidebar({
                     <Icon className="h-3.5 w-3.5" />
                   </div>
 
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">
                     {group.name}
                   </span>
 
-                  {/* Access role badge */}
-                  <span
-                    className={`shrink-0 rounded-md px-1.5 py-0.5 text-[9px] font-semibold ${
-                      isOwner
-                        ? "bg-[#F1F4FF] text-[#667085]"
-                        : "bg-emerald-50 text-emerald-700 font-semibold"
-                    }`}
-                  >
-                    {accessLabel}
-                  </span>
+                  {/* Only shared groups need a badge; owning a group is the default. */}
+                  {!isOwner && (
+                    <span className="shrink-0 rounded-md bg-emerald-50 px-1.5 py-0.5 text-[12px] font-semibold text-emerald-700">
+                      Chia sẻ
+                    </span>
+                  )}
 
                   <ChevronRight
                     className={`h-3.5 w-3.5 shrink-0 transition-all ${
@@ -201,7 +194,7 @@ export default function Sidebar({
             <p className="truncate text-xs font-semibold text-[#20263A]">
               {session?.user?.name || "Người dùng"}
             </p>
-            <p className="truncate text-[11px] text-[#667085]">
+            <p className="truncate text-[12px] text-[#667085]">
               {session?.user?.email}
             </p>
           </div>
