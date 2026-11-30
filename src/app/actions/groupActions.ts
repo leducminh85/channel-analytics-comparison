@@ -8,6 +8,7 @@ import {
   getAccessibleGroupWhere,
   getGroupAccessMetadata,
   getSessionUserId,
+  isAdminSession,
   isGroupShareRole,
   requireGroupAccess,
   type GroupAccessRole,
@@ -52,25 +53,29 @@ async function requireCurrentUserId() {
   return userId;
 }
 
-function resolveAccessRole(group: GroupWithAccessShape, userId: string): GroupAccessRole {
+function resolveAccessRole(group: GroupWithAccessShape, userId: string, isAdmin = false): GroupAccessRole {
   if (group.userId === userId) return "OWNER";
 
   const shareRole = group.shares[0]?.role;
   if (shareRole === "EDITOR" || shareRole === "VIEWER") return shareRole;
+  // Admins open other users' groups read-only.
+  if (isAdmin) return "VIEWER";
 
   throw new Error("Không có quyền");
 }
 
-function serializeGroupWithAccess<T extends GroupWithAccessShape>(group: T, userId: string) {
+function serializeGroupWithAccess<T extends GroupWithAccessShape>(group: T, userId: string, isAdmin = false) {
   const groupData = { ...group };
   delete (groupData as Partial<T>).shares;
   delete (groupData as Partial<T>).user;
 
-  const accessRole = resolveAccessRole(group, userId);
+  const accessRole = resolveAccessRole(group, userId, isAdmin);
+  const isMember = group.userId === userId || group.shares.length > 0;
 
   return {
     ...groupData,
     owner: group.user,
+    viewingAsAdmin: isAdmin && !isMember,
     ...getGroupAccessMetadata(accessRole),
   };
 }
@@ -173,12 +178,15 @@ export async function getGroups() {
  * Return group details, including channels and historical metrics.
  */
 export async function getGroupDetails(groupId: string) {
-  const userId = await requireCurrentUserId();
+  const session = await getServerSession(authOptions);
+  const userId = getSessionUserId(session);
+  if (!userId) throw new Error("Không có quyền");
+  const isAdmin = isAdminSession(session);
 
   const group = await prisma.compareGroup.findFirst({
     where: {
       id: groupId,
-      ...getAccessibleGroupWhere(userId),
+      ...getAccessibleGroupWhere(userId, isAdmin),
     },
     include: {
       user: {
@@ -216,7 +224,7 @@ export async function getGroupDetails(groupId: string) {
 
   if (!group) throw new Error("Không tìm thấy nhóm");
 
-  const groupWithAccess = serializeGroupWithAccess(group, userId);
+  const groupWithAccess = serializeGroupWithAccess(group, userId, isAdmin);
 
   // Convert BigInt values to Number to avoid Server Actions serialization issues.
   return JSON.parse(

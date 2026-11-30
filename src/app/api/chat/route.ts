@@ -13,7 +13,7 @@ import {
 import { stripModelReasoning } from "@/lib/chatReasoning";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { getAccessibleGroupWhere } from "@/lib/groupAccess";
+import { getAccessibleGroupWhere, isAdminSession } from "@/lib/groupAccess";
 
 export const runtime = "nodejs";
 
@@ -594,7 +594,7 @@ export async function POST(request: Request) {
     const group = await prisma.compareGroup.findFirst({
       where: {
         id: groupId,
-        ...getAccessibleGroupWhere(userId),
+        ...getAccessibleGroupWhere(userId, isAdminSession(session)),
       },
       select: {
         id: true,

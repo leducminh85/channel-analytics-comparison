@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getUsers, createUser, deleteUser, resetPassword } from "@/app/actions/userActions";
 import {
@@ -29,6 +30,7 @@ import {
   Users,
   Video,
   X,
+  FolderKanban,
 } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
@@ -493,6 +495,14 @@ export default function AdminPage() {
                       </td>
                       <td className="px-6 py-4 text-right">
                         <div className="flex justify-end gap-2">
+                          <Link
+                            href={`/admin/groups?owner=${user.id}`}
+                            className="rounded-lg p-2 text-slate-400 transition-all hover:bg-indigo-50 hover:text-indigo-600"
+                            title="Xem nhóm so sánh của người này"
+                            aria-label={`Xem nhóm so sánh của ${user.name || user.email}`}
+                          >
+                            <FolderKanban size={18} />
+                          </Link>
                           <button
                             onClick={() => {
                               setSelectedUser(user);

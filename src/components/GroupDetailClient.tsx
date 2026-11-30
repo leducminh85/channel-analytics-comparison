@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, BarChart2, Film, ChevronUp, ChevronDown, Users, X, Tags } from "lucide-react";
+import { ArrowLeft, Plus, BarChart2, Film, ChevronUp, X, Tags, ShieldCheck } from "lucide-react";
 import GroupActionMenu from "@/components/GroupActionMenu";
 import AddChannelForm from "@/components/AddChannelForm";
 import CompareTable from "@/components/CompareTable";
@@ -50,6 +50,9 @@ interface GroupDetailClientProps {
     canEdit: boolean;
     canManageShares: boolean;
     canDelete: boolean;
+    /** An admin opened another user's group: read-only. */
+    viewingAsAdmin?: boolean;
+    owner?: { id: string; name: string | null; email: string | null } | null;
   };
   channels: Channel[];
   monthlyComparisonSettings: MonthlyComparisonSettings;
@@ -71,12 +74,26 @@ export default function GroupDetailClient({
       {/* Top Breadcrumb & Header */}
       <div>
         <Link
-          href="/dashboard"
+          href={group.viewingAsAdmin ? `/admin/groups?owner=${group.owner?.id ?? ""}` : "/dashboard"}
           className="mb-2.5 inline-flex items-center gap-1.5 text-xs font-semibold text-[#667085] transition-colors hover:text-[#7357FF]"
         >
           <ArrowLeft className="h-3.5 w-3.5" />
-          Quay lại Dashboard
+          {group.viewingAsAdmin ? "Quay lại Tất cả nhóm" : "Quay lại Dashboard"}
         </Link>
+
+        {group.viewingAsAdmin && (
+          <div role="status" className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#D7CCFF] bg-[#F5F2FF] px-3.5 py-2.5 text-sm text-[#3B2F8F]">
+            <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#7357FF]" aria-hidden="true" />
+            <p>
+              Bạn đang xem nhóm của{" "}
+              <Link href={`/admin/groups?owner=${group.owner?.id ?? ""}`} className="font-semibold underline decoration-[#B9A9FF] underline-offset-2 hover:text-[#7357FF]">
+                {group.owner?.name || group.owner?.email || "người dùng khác"}
+              </Link>
+              {group.owner?.name && group.owner.email ? <span className="text-[#5B4FA8]"> ({group.owner.email})</span> : null}
+              {" "}với quyền quản trị, chỉ xem, không chỉnh sửa.
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-4">
           {/* Left: Group Icon + Title + Count */}

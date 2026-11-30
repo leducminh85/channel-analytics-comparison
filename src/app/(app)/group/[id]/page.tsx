@@ -44,6 +44,8 @@ type CompareGroupDetails = {
   canEdit: boolean;
   canManageShares: boolean;
   canDelete: boolean;
+  viewingAsAdmin?: boolean;
+  owner?: { id: string; name: string | null; email: string | null };
   channels?: Array<{
     channel: Channel;
   }>;
@@ -93,6 +95,8 @@ export default async function GroupDetailPage({
         canEdit: group.canEdit,
         canManageShares: group.canManageShares,
         canDelete: group.canDelete,
+        viewingAsAdmin: Boolean(group.viewingAsAdmin),
+        owner: group.owner ?? null,
       }}
       channels={channels}
       monthlyComparisonSettings={monthlyComparisonSettings}

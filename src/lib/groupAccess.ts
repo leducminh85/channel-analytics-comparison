@@ -12,11 +12,17 @@ export function getSessionUserId(session: Session | null) {
   return (session?.user as { id?: string } | undefined)?.id ?? null;
 }
 
+export function isAdminSession(session: Session | null) {
+  return (session?.user as { role?: string } | undefined)?.role === "ADMIN";
+}
+
 export function isGroupShareRole(value: unknown): value is GroupShareRoleValue {
   return value === "VIEWER" || value === "EDITOR";
 }
 
-export function getAccessibleGroupWhere(userId: string): Prisma.CompareGroupWhereInput {
+/** Admins can read every group; everyone else sees owned and shared groups. */
+export function getAccessibleGroupWhere(userId: string, isAdmin = false): Prisma.CompareGroupWhereInput {
+  if (isAdmin) return {};
   return {
     OR: [
       { userId },
