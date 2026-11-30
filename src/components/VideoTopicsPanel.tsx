@@ -109,10 +109,10 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
             <ChannelPicker channels={channels} selected={channels.find(channel => channel.id === channelId) ?? null}
               onSelect={setChannelId} label="Chọn phạm vi kênh" allLabel={`Toàn nhóm (${channels.length} kênh)`} />
           </div>
-          <div className="flex rounded-xl bg-[#F1F4FF] p-0.5" role="group" aria-label="Khoảng thời gian đăng video">
+          <div className="flex flex-1 rounded-xl bg-[#F1F4FF] p-0.5 sm:flex-none" role="group" aria-label="Khoảng thời gian đăng video">
             {RANGES.map(range => (
               <button key={range.months} type="button" onClick={() => setMonths(range.months)} aria-pressed={months === range.months}
-                className={`rounded-[10px] px-2.5 py-1.5 text-xs font-semibold transition-colors ${months === range.months ? "bg-white text-[#7357FF] shadow-xs" : "text-[#667085] hover:text-[#20263A]"}`}>
+                className={`flex-1 whitespace-nowrap rounded-[10px] px-2 py-1.5 text-xs font-semibold transition-colors sm:flex-none sm:px-2.5 ${months === range.months ? "bg-white text-[#7357FF] shadow-xs" : "text-[#667085] hover:text-[#20263A]"}`}>
                 {range.label}
               </button>
             ))}

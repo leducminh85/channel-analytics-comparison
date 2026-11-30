@@ -162,12 +162,12 @@ export default function GroupDetailClient({
       )}
 
       {/* Primary Area Tabs: 1) Tổng quan & So sánh, 2) Thư viện video, 3) Chủ đề */}
-      <div className="border-b border-[#E5EAF4]">
-        <div className="flex items-center gap-2">
+      <div className="-mx-4 overflow-x-auto border-b border-[#E5EAF4] px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+        <div className="flex items-center gap-1 sm:gap-2">
           <button
             type="button"
-            onClick={() => setActiveTab("overview")}
-            className={`group relative flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold transition-all ${
+            onClick={(event) => { setActiveTab("overview"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
+            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
               activeTab === "overview"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"
@@ -182,8 +182,8 @@ export default function GroupDetailClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("videos")}
-            className={`group relative flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold transition-all ${
+            onClick={(event) => { setActiveTab("videos"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
+            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
               activeTab === "videos"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"
@@ -198,8 +198,8 @@ export default function GroupDetailClient({
 
           <button
             type="button"
-            onClick={() => setActiveTab("topics")}
-            className={`group relative flex items-center gap-2 px-4 py-3 text-xs sm:text-sm font-bold transition-all ${
+            onClick={(event) => { setActiveTab("topics"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
+            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
               activeTab === "topics"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"

@@ -398,27 +398,27 @@ export default function ChannelVideoLibrary({ channels, groupId, initialChannelI
 
       {/* Toolbar Group 1: Chế độ xem & Chọn kênh */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pt-4 pb-2">
-        <div className="flex flex-wrap items-center gap-3">
-          {groupId && <div role="group" aria-label="Chế độ xem video" className="flex gap-1 rounded-xl bg-[#F1F4FF] p-1">
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+          {groupId && <div role="group" aria-label="Chế độ xem video" className="flex w-full gap-1 rounded-xl bg-[#F1F4FF] p-1 sm:w-auto">
             {([["single", "Một kênh", Square], ["all", "Tất cả kênh", Grid2X2], ["columns", "Theo cột", Columns3]] as const).map(([value, label, Icon]) =>
               <button
                 key={value}
                 aria-label={label}
                 aria-pressed={mode === value}
                 onClick={() => setMode(value)}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-2 text-xs font-semibold transition-all sm:flex-none sm:px-3 sm:py-1.5 ${
                   mode === value
                     ? "bg-white text-[#7357FF] shadow-xs"
                     : "text-[#667085] hover:text-[#20263A]"
                 }`}
               >
-                <Icon size={14} aria-hidden="true" />
+                <Icon size={14} aria-hidden="true" className="max-sm:hidden" />
                 <span>{label}</span>
               </button>
             )}
           </div>}
 
-          {mode === "single" && <div className="min-w-0 sm:w-72"><ChannelPicker channels={channels} selected={channel} onSelect={setSelected} /></div>}
+          {mode === "single" && <div className="w-full min-w-0 sm:w-72"><ChannelPicker channels={channels} selected={channel} onSelect={setSelected} /></div>}
           {mode === "columns" && <button disabled={!availableChannels.length} onClick={() => {
             if (availableChannels.length === 1) addColumns([availableChannels[0].id]);
             else setAddingColumns(true);
@@ -426,8 +426,8 @@ export default function ChannelVideoLibrary({ channels, groupId, initialChannelI
         </div>
 
         {/* Sắp xếp dropdown */}
-        <div className="flex items-center gap-2">
-          <label className="flex items-center gap-1.5 text-xs font-medium text-[#667085]">
+        <div className="flex w-full items-center gap-2 sm:w-auto">
+          <label className="flex w-full items-center gap-1.5 text-xs font-medium text-[#667085] sm:w-auto">
             <ArrowDownWideNarrow size={13} className="text-[#8A94A6]" />
             <span className="hidden sm:inline">Sắp xếp:</span>
             <select
@@ -435,7 +435,7 @@ export default function ChannelVideoLibrary({ channels, groupId, initialChannelI
               onChange={event => setSort(event.target.value)}
               aria-label="Sắp xếp video"
               // Fixed width: the breakout-only option is longer and would otherwise resize the toolbar.
-              className="w-44 rounded-xl border border-[#E5EAF4] bg-white py-1.5 pl-2.5 pr-7 text-xs font-semibold text-[#20263A] transition hover:border-[#D7CCFF] focus:border-[#7357FF] focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white py-2 sm:w-44 sm:flex-none sm:py-1.5 pl-2.5 pr-7 text-xs font-semibold text-[#20263A] transition hover:border-[#D7CCFF] focus:border-[#7357FF] focus:outline-none"
             >
               {sortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
@@ -445,7 +445,7 @@ export default function ChannelVideoLibrary({ channels, groupId, initialChannelI
 
       {/* Toolbar Group 2: Tìm tiêu đề & Bộ lọc */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pb-4">
-        <div className="relative min-w-0 flex-1">
+        <div className="relative min-w-0 basis-full sm:flex-1 sm:basis-auto">
           <Search size={15} className="absolute left-3 top-2.5 text-[#8A94A6]" />
           <input
             value={search}

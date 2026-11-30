@@ -7,12 +7,12 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
 import { Eye, EyeOff, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { CHANNEL_COLORS } from "@/lib/groupTheme";
+import ChartLegend from "@/components/ChartLegend";
 
 interface DailyStat {
   date_str: string;
@@ -176,11 +176,6 @@ export default function ViewsChart({ channels }: { channels: ChannelWithStats[] 
                 width={52}
               />
               <Tooltip content={<CustomTooltip />} />
-              <Legend
-                wrapperStyle={{ fontSize: "12px", paddingTop: "14px" }}
-                iconType="circle"
-                iconSize={8}
-              />
               {channels.map((channel, index) => (
                 <Line
                   key={channel.id}
@@ -197,6 +192,7 @@ export default function ViewsChart({ channels }: { channels: ChannelWithStats[] 
           </ResponsiveContainer>
         </div>
       )}
+      {chartVisible && <ChartLegend channels={channels} />}
     </div>
   );
 }

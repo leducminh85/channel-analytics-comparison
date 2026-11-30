@@ -7,12 +7,12 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend,
   ResponsiveContainer,
 } from "recharts";
 import { BarChart3, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { CHANNEL_COLORS } from "@/lib/groupTheme";
+import ChartLegend from "@/components/ChartLegend";
 
 interface MonthlyStat {
   month: string;
@@ -147,11 +147,6 @@ export default function MonthlyViewsChart({
                 width={52}
               />
               <Tooltip content={<CustomTooltip />} />
-              <Legend
-                wrapperStyle={{ fontSize: "12px", paddingTop: "14px" }}
-                iconType="circle"
-                iconSize={8}
-              />
               {channels.map((ch, index) => (
                 <Bar
                   key={ch.id}
@@ -166,6 +161,7 @@ export default function MonthlyViewsChart({
           </ResponsiveContainer>
         </div>
       )}
+      {chartVisible && <ChartLegend channels={channels} />}
     </div>
   );
 }

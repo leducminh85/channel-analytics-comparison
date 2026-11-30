@@ -35,6 +35,8 @@ interface Channel {
 type SortKey = "title" | "viewCount" | "videoCount" | "subscriberCount" | "views30Days";
 type SortDirection = "asc" | "desc" | null;
 
+const MOBILE_SORTS = ["views30Days:desc", "viewCount:desc", "subscriberCount:desc", "videoCount:desc", "title:asc"];
+
 function formatNumber(num: number): string {
   if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B";
   if (num >= 1_000_000) return (num / 1_000_000).toFixed(1) + "M";
@@ -219,8 +221,102 @@ export default function CompareTable({
         </button>
       </div>
 
+      {/* Phone: sort picker + one card per channel (the 5-column table cannot fit) */}
+      <div className="sm:hidden">
+        <div className="flex items-center gap-2 border-b border-[#E5EAF4] px-4 py-2.5">
+          <label htmlFor="compare-mobile-sort" className="shrink-0 text-xs font-medium text-[#667085]">Sắp xếp</label>
+          <select
+            id="compare-mobile-sort"
+            value={sortKey && sortDir ? `${sortKey}:${sortDir}` : ""}
+            onChange={(event) => {
+              const [key, dir] = event.target.value.split(":") as [SortKey, SortDirection];
+              setSortKey(key || null);
+              setSortDir(dir || null);
+            }}
+            className="h-10 min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white px-3 text-sm font-medium text-[#20263A] focus-visible:outline-[#7357FF]"
+          >
+            <option value="views30Days:desc">Views 30 ngày cao nhất</option>
+            <option value="viewCount:desc">Tổng views cao nhất</option>
+            <option value="subscriberCount:desc">Subscriber nhiều nhất</option>
+            <option value="videoCount:desc">Nhiều video nhất</option>
+            <option value="title:asc">Tên kênh A–Z</option>
+            {!(sortKey && sortDir) && <option value="">Thứ tự mặc định</option>}
+            {sortKey && sortDir && !MOBILE_SORTS.includes(`${sortKey}:${sortDir}`) && (
+              <option value={`${sortKey}:${sortDir}`}>Theo cột (bảng desktop)</option>
+            )}
+          </select>
+        </div>
+        <ul className="divide-y divide-[#F1F4FF]">
+          {visibleChannels.map((channel) => {
+            const isBest = best30Id === channel.id && channels.length >= 2;
+            return (
+              <li key={channel.id} className={`px-4 py-3 ${isBest ? "bg-[#F0FDF4]/70" : ""}`}>
+                <div className="flex items-center gap-3">
+                  <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full border border-[#E5EAF4] bg-[#F1F4FF]">
+                    {channel.logo_url ? (
+                      <Image src={channel.logo_url} alt="" fill className="object-cover" sizes="36px" />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-[#EEE9FF] text-xs font-bold text-[#7357FF]">
+                        {channel.title.charAt(0)}
+                      </div>
+                    )}
+                  </div>
+                  <a
+                    href={channel.channel_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="min-w-0 flex-1 truncate text-sm font-bold text-[#20263A] hover:text-[#7357FF]"
+                  >
+                    {channel.title}
+                  </a>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold tabular-nums ${
+                      hasVidiqData(channel)
+                        ? isBest
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-emerald-50 text-emerald-700"
+                        : "bg-slate-100 text-slate-500"
+                    }`}
+                    title={`Views 30 ngày: ${channel.views30Days.toLocaleString("vi-VN")}`}
+                  >
+                    <TrendingUp className="h-3 w-3" />
+                    {formatNumber(channel.views30Days)}
+                  </span>
+                  {canEdit && (
+                    <ActionMenu
+                      items={[
+                        {
+                          label: "Xóa khỏi nhóm",
+                          icon: <Trash2 className="h-4 w-4" />,
+                          onClick: () => setDeletingChannel({ id: channel.id, title: channel.title }),
+                          variant: "destructive",
+                        },
+                      ]}
+                    />
+                  )}
+                </div>
+                <dl className="mt-2 grid grid-cols-3 gap-2 pl-12 text-xs">
+                  {([
+                    ["Tổng views", channel.viewCount],
+                    ["Video", channel.videoCount],
+                    ["Subscriber", channel.subscriberCount],
+                  ] as const).map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-[11px] text-[#667085]">{label}</dt>
+                      <dd className="font-mono font-semibold tabular-nums text-[#20263A]" title={value.toLocaleString("vi-VN")}>
+                        {formatNumber(value)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+
       {/* Table Container */}
-      <div className="overflow-x-auto overflow-y-visible">
+      <div className="hidden overflow-x-auto overflow-y-visible sm:block">
         <table className="compare-table w-full table-fixed text-sm">
           <colgroup>
             <col className={canEdit ? "w-[30%]" : "w-[32%]"} />

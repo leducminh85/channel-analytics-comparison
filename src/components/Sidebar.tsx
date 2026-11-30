@@ -9,6 +9,7 @@ import {
   CirclePlay,
   Shield,
   PanelLeftClose,
+  X,
 } from "lucide-react";
 import { signOut, useSession } from "next-auth/react";
 import { getGroupVisual } from "@/lib/groupTheme";
@@ -27,9 +28,14 @@ type SessionUserWithRole = {
 export default function Sidebar({
   groups,
   onToggle,
+  className = "",
+  drawer = false,
 }: {
   groups: CompareGroup[];
   onToggle?: () => void;
+  className?: string;
+  /** Rendered as the phone/tablet off-canvas drawer. */
+  drawer?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -43,7 +49,12 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="fixed left-0 top-0 z-40 flex h-screen w-64 flex-col border-r border-[#E5EAF4] bg-white text-[#20263A] shadow-[2px_0_12px_rgba(32,38,58,0.03)]">
+    <aside
+      id="app-sidebar"
+      aria-label="Điều hướng chính"
+      {...(drawer ? { role: "dialog", "aria-modal": true } : {})}
+      className={`${className} fixed left-0 top-0 z-50 flex h-dvh w-72 max-w-[85vw] flex-col lg:z-40 lg:h-screen lg:w-64 border-r border-[#E5EAF4] bg-white text-[#20263A] shadow-[2px_0_12px_rgba(32,38,58,0.03)]`}
+    >
       {/* Brand Header */}
       <div className="flex items-center gap-3 border-b border-[#E5EAF4] px-5 py-4">
         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-tr from-[#7357FF] to-[#927BFF] shadow-sm shadow-[#7357FF]/20">
@@ -59,11 +70,12 @@ export default function Sidebar({
           <button
             type="button"
             onClick={onToggle}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[#667085] transition-colors hover:bg-[#F1F4FF] hover:text-[#7357FF]"
-            title="Thu gọn sidebar"
-            aria-label="Thu gọn sidebar"
+            autoFocus={drawer}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#667085] transition-colors hover:bg-[#F1F4FF] hover:text-[#7357FF] lg:h-8 lg:w-8"
+            title={drawer ? "Đóng menu" : "Thu gọn sidebar"}
+            aria-label={drawer ? "Đóng menu" : "Thu gọn sidebar"}
           >
-            <PanelLeftClose className="h-4 w-4" />
+            {drawer ? <X className="h-5 w-5" /> : <PanelLeftClose className="h-4 w-4" />}
           </button>
         )}
       </div>
