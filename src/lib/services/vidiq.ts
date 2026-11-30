@@ -409,7 +409,7 @@ export async function getVidiqStats(channelId: string) {
 export class VidiqRetryError extends Error {
   retryAfterMs: number;
   constructor(retryAfterMs: number) {
-    super("VidIQ temporarily unavailable; waiting before retrying.");
+    super("VidIQ cooldown");
     this.retryAfterMs = retryAfterMs;
   }
 }

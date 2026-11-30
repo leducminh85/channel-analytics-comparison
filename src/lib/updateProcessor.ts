@@ -1,7 +1,7 @@
 import type { UpdateTask } from "@prisma/client";
 import prisma from "./prisma";
 import { getChannelStats } from "./services/youtube";
-import { getVidiqStats, getVidiqVideoMetrics, restoreVidiqCooldowns, vidiqCooldowns } from "./services/vidiq";
+import { getVidiqStats, getVidiqVideoMetrics, restoreVidiqCooldowns, VidiqRetryError, vidiqCooldowns } from "./services/vidiq";
 import { fetchVideoPage } from "./services/youtubeVideos";
 import { persistVidiqStats } from "./services/persistStats";
 import { normalizeVideoMetrics } from "./videoFilters";
@@ -95,13 +95,15 @@ export async function processUpdateTask(task: UpdateTask) {
     }
   } catch (error) {
     const attempts = task.attempts + 1;
-    const message = error instanceof Error ? error.message.slice(0, 500) : "Update failed";
+    // A VidIQ cooldown is an expected wait, not a failure: retry silently without an error text.
+    const waiting = error instanceof VidiqRetryError;
+    const message = waiting ? null : error instanceof Error ? error.message.slice(0, 500) : "Update failed";
     await prisma.updateTask.update({ where: { id: task.id }, data: {
       attempts, status: attempts >= 20 ? "FAILED" : "QUEUED", error: message,
       availableAt: new Date(Date.now() + retryDelay(error, attempts)), updatedAt: new Date(),
     } });
     await prisma.channelVideoSync.updateMany({ where: { channelId: task.channelId }, data: { status: attempts >= 20 ? "FAILED" : "RETRY", error: message, heartbeatAt: new Date() } });
-    console.warn("[Worker] Retry", task.channelId, task.stage, attempts, message);
+    if (!waiting) console.warn("[Worker] Retry", task.channelId, task.stage, attempts, message);
   } finally {
     for (const row of vidiqCooldowns()) {
       await prisma.$executeRaw`INSERT INTO api_cooldowns (key, "until") VALUES (${row.key}, ${row.until})
