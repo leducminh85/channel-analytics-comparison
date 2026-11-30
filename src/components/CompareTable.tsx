@@ -17,6 +17,7 @@ import { removeChannelFromGroup } from "@/app/actions/channelActions";
 import { useState, useTransition, useMemo } from "react";
 import ActionMenu from "./ActionMenu";
 import ConfirmModal from "./ConfirmModal";
+import SelectMenu from "./SelectMenu";
 
 interface Channel {
   id: string;
@@ -35,7 +36,13 @@ interface Channel {
 type SortKey = "title" | "viewCount" | "videoCount" | "subscriberCount" | "views30Days";
 type SortDirection = "asc" | "desc" | null;
 
-const MOBILE_SORTS = ["views30Days:desc", "viewCount:desc", "subscriberCount:desc", "videoCount:desc", "title:asc"];
+const MOBILE_SORTS: (readonly [string, string])[] = [
+  ["views30Days:desc", "Views 30 ngày cao nhất"],
+  ["viewCount:desc", "Tổng views cao nhất"],
+  ["subscriberCount:desc", "Subscriber nhiều nhất"],
+  ["videoCount:desc", "Nhiều video nhất"],
+  ["title:asc", "Tên kênh A–Z"],
+];
 
 function formatNumber(num: number): string {
   if (num >= 1_000_000_000) return (num / 1_000_000_000).toFixed(1) + "B";
@@ -221,27 +228,23 @@ export default function CompareTable({
       {/* Phone: sort picker + one card per channel (the 5-column table cannot fit) */}
       <div className="sm:hidden">
         <div className="flex items-center gap-2 border-b border-[#E5EAF4] px-4 py-2.5">
-          <label htmlFor="compare-mobile-sort" className="shrink-0 text-xs font-medium text-[#667085]">Sắp xếp</label>
-          <select
-            id="compare-mobile-sort"
+          <span aria-hidden="true" className="shrink-0 text-xs font-medium text-[#667085]">Sắp xếp</span>
+          <SelectMenu
             value={sortKey && sortDir ? `${sortKey}:${sortDir}` : ""}
-            onChange={(event) => {
-              const [key, dir] = event.target.value.split(":") as [SortKey, SortDirection];
+            options={[
+              ...MOBILE_SORTS,
+              ...(!(sortKey && sortDir) ? [["", "Thứ tự mặc định"] as const] : []),
+              ...(sortKey && sortDir && !MOBILE_SORTS.some(([value]) => value === `${sortKey}:${sortDir}`) ? [[`${sortKey}:${sortDir}`, "Theo cột (bảng desktop)"] as const] : []),
+            ]}
+            onChange={(value) => {
+              const [key, dir] = value.split(":") as [SortKey, SortDirection];
               setSortKey(key || null);
               setSortDir(dir || null);
             }}
-            className="h-10 min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white px-3 text-sm font-medium text-[#20263A] focus-visible:outline-[#7357FF]"
-          >
-            <option value="views30Days:desc">Views 30 ngày cao nhất</option>
-            <option value="viewCount:desc">Tổng views cao nhất</option>
-            <option value="subscriberCount:desc">Subscriber nhiều nhất</option>
-            <option value="videoCount:desc">Nhiều video nhất</option>
-            <option value="title:asc">Tên kênh A–Z</option>
-            {!(sortKey && sortDir) && <option value="">Thứ tự mặc định</option>}
-            {sortKey && sortDir && !MOBILE_SORTS.includes(`${sortKey}:${sortDir}`) && (
-              <option value={`${sortKey}:${sortDir}`}>Theo cột (bảng desktop)</option>
-            )}
-          </select>
+            label="Sắp xếp kênh"
+            size="md"
+            className="flex-1"
+          />
         </div>
         <ul className="divide-y divide-[#F1F4FF]">
           {visibleChannels.map((channel) => {

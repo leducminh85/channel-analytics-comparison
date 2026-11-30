@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, ChevronDown, Loader2, Search, Share2, Users, X } from "lucide-react";
 import { getAdminGroupOwners, getAdminGroups, type AdminGroupSort } from "@/app/actions/adminGroupActions";
 import { getGroupVisual } from "@/lib/groupTheme";
+import SelectMenu from "@/components/SelectMenu";
 
 type OwnersPage = Awaited<ReturnType<typeof getAdminGroupOwners>>;
 type GroupsPage = Awaited<ReturnType<typeof getAdminGroups>>;
@@ -254,16 +255,10 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
                 </button>
               )}
             </div>
-            <label className="flex w-full items-center gap-2 text-sm text-[#667085] sm:w-auto">
-              <span className="shrink-0">Sắp xếp</span>
-              <select
-                value={sort}
-                onChange={event => setSort(event.target.value as AdminGroupSort)}
-                className="h-10 min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white px-3 text-sm font-medium text-[#20263A] focus:border-[#7357FF] focus:outline-none sm:w-44 sm:flex-none"
-              >
-                {SORT_OPTIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
+            <div className="flex w-full items-center gap-2 text-sm text-[#667085] sm:w-auto">
+              <span aria-hidden="true" className="shrink-0">Sắp xếp</span>
+              <SelectMenu value={sort} options={SORT_OPTIONS} onChange={setSort} label="Sắp xếp nhóm" size="md" className="flex-1 sm:w-48 sm:flex-none" />
+            </div>
           </div>
 
           <div className="flex min-h-10 flex-wrap items-center gap-2 px-4 py-2.5 text-sm text-[#667085]">

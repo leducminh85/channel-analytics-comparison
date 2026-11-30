@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartNoAxesColumnIncreasing, CalendarRange, Maximize, Minimize, Eye, EyeOff, TrendingUp, Zap, Check, ChevronLeft, ChevronRight, Columns3, Grid2X2, Square, ExternalLink, Film, Loader2, Play, Plus, Search, X } from "lucide-react";
 import { getVideoDetails, listChannelVideos } from "@/app/actions/videoActions";
 import ChannelPicker, { ChannelAvatar } from "@/components/ChannelPicker";
+import SelectMenu from "@/components/SelectMenu";
 
 type LibraryData = Awaited<ReturnType<typeof listChannelVideos>>;
 type Video = LibraryData["videos"][number];
@@ -427,19 +428,12 @@ export default function ChannelVideoLibrary({ channels, groupId, initialChannelI
 
         {/* Sắp xếp dropdown */}
         <div className="flex w-full items-center gap-2 sm:w-auto">
-          <label className="flex w-full items-center gap-1.5 text-xs font-medium text-[#667085] sm:w-auto">
-            <ArrowDownWideNarrow size={13} className="text-[#8A94A6]" />
-            <span className="hidden sm:inline">Sắp xếp:</span>
-            <select
-              value={sort}
-              onChange={event => setSort(event.target.value)}
-              aria-label="Sắp xếp video"
-              // Fixed width: the breakout-only option is longer and would otherwise resize the toolbar.
-              className="min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white py-2 sm:w-44 sm:flex-none sm:py-1.5 pl-2.5 pr-7 text-xs font-semibold text-[#20263A] transition hover:border-[#D7CCFF] focus:border-[#7357FF] focus:outline-none"
-            >
-              {sortOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </label>
+          <div className="flex w-full items-center gap-1.5 text-xs font-medium text-[#667085] sm:w-auto">
+            <ArrowDownWideNarrow size={13} aria-hidden="true" className="text-[#8A94A6]" />
+            <span aria-hidden="true" className="hidden sm:inline">Sắp xếp:</span>
+            {/* Fixed width: the breakout-only option is longer and would otherwise resize the toolbar. */}
+            <SelectMenu value={sort} options={sortOptions} onChange={setSort} label="Sắp xếp video" className="flex-1 sm:w-48 sm:flex-none" />
+          </div>
         </div>
       </div>
 

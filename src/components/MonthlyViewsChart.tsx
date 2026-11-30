@@ -13,6 +13,7 @@ import { BarChart3, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { CHANNEL_COLORS } from "@/lib/groupTheme";
 import ChartLegend from "@/components/ChartLegend";
+import { useHiddenChannels } from "@/lib/useHiddenChannels";
 
 interface MonthlyStat {
   month: string;
@@ -80,10 +81,13 @@ function CustomTooltip({
 
 export default function MonthlyViewsChart({
   channels,
+  groupId,
 }: {
   channels: ChannelWithStats[];
+  groupId: string;
 }) {
   const [chartVisible, setChartVisible] = useState(true);
+  const { hidden, toggle, showAll } = useHiddenChannels(groupId, "monthly");
 
   if (channels.length === 0) return null;
 
@@ -151,6 +155,7 @@ export default function MonthlyViewsChart({
                 <Bar
                   key={ch.id}
                   dataKey={ch.id}
+                  hide={hidden.has(ch.id)}
                   name={ch.title}
                   fill={CHANNEL_COLORS[index % CHANNEL_COLORS.length]}
                   radius={[4, 4, 0, 0]}
@@ -161,7 +166,7 @@ export default function MonthlyViewsChart({
           </ResponsiveContainer>
         </div>
       )}
-      {chartVisible && <ChartLegend channels={channels} />}
+      {chartVisible && <ChartLegend channels={channels} hidden={hidden} onToggle={toggle} onShowAll={showAll} />}
     </div>
   );
 }

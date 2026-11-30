@@ -47,6 +47,5 @@ export async function getUpdateProgress() {
   return { id: job.id, status: job.status, ...counts,
     workerOnline: Boolean(pulse && pulse.until.getTime() > Date.now()),
     nextRetryAt: next && next.availableAt.getTime() > Date.now() ? next.availableAt.toISOString() : null,
-    errors: job.tasks.filter(t => t.error).slice(0, 3).map(t => ({ channelId: t.channelId, message: t.error })),
   };
 }

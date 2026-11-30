@@ -1,7 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
+import { useAnchoredPopover } from "@/lib/useAnchoredPopover";
 import { Check, ChevronDown, Users } from "lucide-react";
 
 export type PickerChannel = { id: string; title: string; logo_url: string | null };
@@ -30,33 +31,8 @@ export default function ChannelPicker({ channels, selected, onSelect, label = "C
   label?: string;
   allLabel?: string;
 }) {
-  const trigger = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
+  const { trigger, popup, open, show, popupProps } = useAnchoredPopover();
   const id = useId();
-  const [open, setOpen] = useState(false);
-  function show() {
-    const rect = trigger.current?.getBoundingClientRect();
-    if (!rect || !popup.current) return;
-    const below = window.innerHeight - rect.bottom - 12;
-    const height = Math.min(360, Math.max(below, rect.top - 12));
-    Object.assign(popup.current.style, {
-      width: `${Math.min(rect.width, window.innerWidth - 16)}px`,
-      left: `${Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8))}px`,
-      top: below >= Math.min(360, rect.top - 12) ? `${rect.bottom + 6}px` : "auto",
-      bottom: below >= Math.min(360, rect.top - 12) ? "auto" : `${window.innerHeight - rect.top + 6}px`,
-      maxHeight: `${height}px`,
-    });
-    popup.current.showPopover();
-  }
-  useEffect(() => {
-    const close = (event: Event) => {
-      if (event.type === "wheel" && popup.current?.contains(event.target as Node)) return;
-      popup.current?.hidePopover();
-    };
-    window.addEventListener("resize", close);
-    window.addEventListener("wheel", close, true);
-    return () => { window.removeEventListener("resize", close); window.removeEventListener("wheel", close, true); };
-  }, []);
   function choose(channelId: string) {
     onSelect(channelId); popup.current?.hidePopover(); trigger.current?.focus();
   }
@@ -77,7 +53,7 @@ export default function ChannelPicker({ channels, selected, onSelect, label = "C
       <span className="min-w-0 flex-1 truncate text-left">{selected ? selected.title : allLabel}</span>
       <ChevronDown size={16} className="shrink-0 text-slate-400" />
     </button>
-    <div id={id} ref={popup} popover="auto" onToggle={event => setOpen(event.newState === "open")} style={{ position: "fixed", inset: "auto", margin: 0 }} className="overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+    <div id={id} {...popupProps} className="overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
       <div className="px-2 py-2 text-xs font-medium text-slate-400">Chọn kênh · {channels.length}</div>
       <div role="group" aria-label="Danh sách kênh">
         {allLabel && <button aria-pressed={!selected} onClick={() => choose("")} className={optionClass(!selected)}>

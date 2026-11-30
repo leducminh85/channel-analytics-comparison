@@ -27,6 +27,5 @@ export default function UpdateQueueStatus() {
     <p>{progress.completed}/{progress.total} kênh hoàn tất · {progress.pending} đang chờ · {progress.failed} lỗi</p>
     {active && !progress.workerOnline && <p className="text-amber-700">Worker chưa kết nối. Yêu cầu và tiến độ đã được lưu, sẽ tiếp tục khi worker hoạt động.</p>}
     {active && progress.nextRetryAt && <p>Chờ lượt tiếp theo: {new Date(progress.nextRetryAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} (giờ Việt Nam)</p>}
-    {progress.errors.map(item => <p key={item.channelId} className="mt-1 text-amber-700">{item.message}</p>)}
   </section>;
 }

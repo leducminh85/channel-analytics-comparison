@@ -252,7 +252,7 @@ export default function GroupDetailClient({
         )}
 
         {/* Daily Views Chart */}
-        {channels.length > 0 && <ViewsChart channels={channels} />}
+        {channels.length > 0 && <ViewsChart channels={channels} groupId={group.id} />}
 
         {/* Monthly Comparison Table & Chart */}
         {hasMonthlyStats && (
@@ -261,7 +261,7 @@ export default function GroupDetailClient({
               channels={channels}
               initialSettings={monthlyComparisonSettings}
             />
-            <MonthlyViewsChart channels={channels} />
+            <MonthlyViewsChart channels={channels} groupId={group.id} />
           </>
         )}
       </div>

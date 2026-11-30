@@ -13,6 +13,7 @@ import { Eye, EyeOff, TrendingUp } from "lucide-react";
 import { useState } from "react";
 import { CHANNEL_COLORS } from "@/lib/groupTheme";
 import ChartLegend from "@/components/ChartLegend";
+import { useHiddenChannels } from "@/lib/useHiddenChannels";
 
 interface DailyStat {
   date_str: string;
@@ -104,8 +105,9 @@ function CustomTooltip({
   );
 }
 
-export default function ViewsChart({ channels }: { channels: ChannelWithStats[] }) {
+export default function ViewsChart({ channels, groupId }: { channels: ChannelWithStats[]; groupId: string }) {
   const [chartVisible, setChartVisible] = useState(true);
+  const { hidden, toggle, showAll } = useHiddenChannels(groupId, "daily");
 
   if (channels.length === 0) return null;
 
@@ -181,6 +183,7 @@ export default function ViewsChart({ channels }: { channels: ChannelWithStats[] 
                   key={channel.id}
                   type="monotone"
                   dataKey={channel.id}
+                  hide={hidden.has(channel.id)}
                   name={channel.title}
                   stroke={CHANNEL_COLORS[index % CHANNEL_COLORS.length]}
                   strokeWidth={2.2}
@@ -192,7 +195,7 @@ export default function ViewsChart({ channels }: { channels: ChannelWithStats[] 
           </ResponsiveContainer>
         </div>
       )}
-      {chartVisible && <ChartLegend channels={channels} />}
+      {chartVisible && <ChartLegend channels={channels} hidden={hidden} onToggle={toggle} onShowAll={showAll} />}
     </div>
   );
 }
