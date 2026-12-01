@@ -109,3 +109,10 @@ test('the partner named first in the title is the offender; the victim partner i
   assert.deepEqual(run('When NARCISSISTIC Ex Wives Think Their Husbands Still Belong to Them', ['ex_partner', 'wife']), ['ex_partner']);
   assert.deepEqual(run('When Dumb Customers Refuse to Pay Taxi Fares', ['customer']), ['customer']);
 });
+
+test('in rescue titles the offender is named after "from"', () => {
+  const { classifier } = loadClassifier();
+  assert.equal(classifier.titleOffender('Cops Rescue Boyfriends From The Most Psycho Girlfriends'), 'girlfriend');
+  assert.equal(classifier.titleOffender('When Cops Save Boyfriends From Psycho Ex-Girlfriends'), 'ex_partner');
+  assert.equal(classifier.titleOffender('When Psycho Wives Think Beating Husbands Is Totally Normal'), 'wife');
+});

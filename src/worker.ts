@@ -4,6 +4,7 @@ import { dueUpdateDay } from "./lib/dailySchedule";
 import { enqueueUpdates, WORKER_LOCK } from "./lib/updateQueue";
 import { processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
 import { runTopicLoop } from "./lib/topics/topicProcessor";
+import { runBackfillLoop } from "./lib/topics/thumbnailBackfill";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function main() {
@@ -28,6 +29,8 @@ async function main() {
   await pulse();
   // Topic tagging is slow (captions + local AI), so it runs beside the stats queue instead of blocking it.
   const topics = runTopicLoop(() => stopping);
+  // Night-time initial tagging of each channel's most popular videos from thumbnails.
+  const backfill = runBackfillLoop(() => stopping);
   try {
     while (!stopping) {
       const day = dueUpdateDay();
@@ -44,6 +47,7 @@ async function main() {
   } finally {
     stopping = true;
     await topics;
+    await backfill;
     clearInterval(timer);
     await prisma.$disconnect();
     await lock.end();

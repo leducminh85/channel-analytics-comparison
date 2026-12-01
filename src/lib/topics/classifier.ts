@@ -3,7 +3,7 @@ import { TOPIC_CATEGORIES, TOPIC_TAGS, type TopicCategory } from "./taxonomy";
 // qwen2.5 (3b and 7b) kept tagging girlfriends as wives and inventing drugs; qwen3.5:9b
 // follows the rules below and answers in ~4 s per video on a 12 GB GPU (thinking off).
 export const TOPIC_MODEL = process.env.TOPIC_OLLAMA_MODEL || "qwen3.5:9b";
-const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
+export const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
 
 const FIELDS: Record<TopicCategory, string> = { LOCATION: "locations", SUBJECT: "subjects", CONFLICT: "conflicts" };
 
@@ -20,7 +20,7 @@ function schema() {
   return { type: "object", properties: { story: { type: "string" }, ...properties }, required: ["story", ...Object.values(FIELDS)] };
 }
 
-function tagList(category: TopicCategory) {
+export function tagList(category: TopicCategory) {
   return TOPIC_TAGS[category].map(tag => `- ${tag.key}: ${tag.hint}`).join("\n");
 }
 
@@ -105,21 +105,26 @@ const PARTNER_WORDS: [string, RegExp][] = [
 
 /** In "Wives Snap Over Husbands" the offender is the partner named first; the later one is the victim. */
 export function titleOffender(title: string) {
+  // "Cops Rescue Boyfriends From Psycho Girlfriends": the victim comes first, the offender after "from".
+  const rescue = /\b(save[sd]?|rescue[sd]?|protect(s|ed)?|defend(s|ed)?)\b.*?\bfrom\b/i.exec(title);
+  const offset = rescue ? rescue.index + rescue[0].length : 0;
+  const scope = title.slice(offset);
   let first: { tag: string; at: number } | null = null;
   for (const [tag, words] of PARTNER_WORDS) {
-    const match = words.exec(title);
+    const match = words.exec(scope);
     if (match && (!first || match.index < first.at)) first = { tag, at: match.index };
   }
   return first?.tag ?? null;
 }
 
-export function dropUnsupportedTags(tags: TopicTags, input: { title: string; text: string }): TopicTags {
+// `relaxed` needs a single mention: thumbnail tagging only has the title and the model's own scene description.
+export function dropUnsupportedTags(tags: TopicTags, input: { title: string; text: string }, { relaxed = false } = {}): TopicTags {
   const haystack = `${input.title}\n${input.text}`;
   const mentions = (words: RegExp) => haystack.match(words)?.length ?? 0;
   const offender = titleOffender(input.title);
   return Object.fromEntries(Object.entries(tags).map(([category, list]) => {
     const rules = EVIDENCE[category as TopicCategory] ?? {};
-    let kept = list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= rules[tag].min);
+    let kept = list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= (relaxed ? 1 : rules[tag].min));
     // When the title names a partner, that partner is the only partner-type subject.
     if (category === "SUBJECT" && offender) {
       kept = kept.filter(tag => !PARTNER_WORDS.some(([partner]) => partner === tag) || tag === offender);

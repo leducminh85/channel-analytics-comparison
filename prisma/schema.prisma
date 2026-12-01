@@ -142,7 +142,7 @@ model ChannelVideo {
   captionError     String?
   captionCheckedAt DateTime?
   topicStatus      String   @default("PENDING") // PENDING | DONE | NO_CAPTION | ERROR
-  topicSource      String?  // CAPTION | TITLE
+  topicSource      String?  // CAPTION | TITLE | THUMBNAIL
   topicModel       String?
   topicError       String?
   topicAttempts    Int      @default(0)
@@ -294,4 +294,37 @@ model TopicTask {
 
   @@index([status, availableAt])
   @@map("topic_tasks")
+}
+
+// Night-time backfill that tags each channel's most popular videos from thumbnail + title.
+// Single row (id "default"); hours are Vietnam time, the window may wrap past midnight.
+model TopicBackfill {
+  id          String    @id @default("default")
+  enabled     Boolean   @default(false)
+  startHour   Int       @default(0)
+  endHour     Int       @default(5)
+  perChannel  Int       @default(50)
+  gridSize    Int       @default(2)
+  forceUntil  DateTime? // "run now" outside the window, until this time
+  lastBatchAt DateTime?
+  lastError   String?
+  processed   Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+
+  @@map("topic_backfill")
+}
+
+// Activity log of the tagging backfill, shown on demand in the admin panel (latest rows kept).
+model TopicBackfillLog {
+  id        Int      @id @default(autoincrement())
+  createdAt DateTime @default(now())
+  level     String   // INFO | ERROR
+  message   String
+  channel   String?
+  videoId   String?
+  title     String?
+  tags      String?
+
+  @@index([createdAt])
+  @@map("topic_backfill_logs")
 }
