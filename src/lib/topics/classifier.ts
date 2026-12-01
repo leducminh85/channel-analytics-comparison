@@ -94,12 +94,38 @@ const EVIDENCE: Partial<Record<TopicCategory, Record<string, { words: RegExp; mi
   },
 };
 
+// Partner/spouse subjects as they are written in titles ("Ex Wives" is one ex_partner, not a wife).
+const PARTNER_WORDS: [string, RegExp][] = [
+  ["ex_partner", /\b(ex|ex-\w+|exes)\b(\s+(wives|wife|husbands?|girlfriends?|boyfriends?))?/i],
+  ["wife", /\b(wife|wives)\b/i],
+  ["husband", /\bhusbands?\b/i],
+  ["girlfriend", /\bgirlfriends?\b/i],
+  ["boyfriend", /\bboyfriends?\b/i],
+];
+
+/** In "Wives Snap Over Husbands" the offender is the partner named first; the later one is the victim. */
+export function titleOffender(title: string) {
+  let first: { tag: string; at: number } | null = null;
+  for (const [tag, words] of PARTNER_WORDS) {
+    const match = words.exec(title);
+    if (match && (!first || match.index < first.at)) first = { tag, at: match.index };
+  }
+  return first?.tag ?? null;
+}
+
 export function dropUnsupportedTags(tags: TopicTags, input: { title: string; text: string }): TopicTags {
   const haystack = `${input.title}\n${input.text}`;
   const mentions = (words: RegExp) => haystack.match(words)?.length ?? 0;
+  const offender = titleOffender(input.title);
   return Object.fromEntries(Object.entries(tags).map(([category, list]) => {
     const rules = EVIDENCE[category as TopicCategory] ?? {};
-    return [category, list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= rules[tag].min)];
+    let kept = list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= rules[tag].min);
+    // When the title names a partner, that partner is the only partner-type subject.
+    if (category === "SUBJECT" && offender) {
+      kept = kept.filter(tag => !PARTNER_WORDS.some(([partner]) => partner === tag) || tag === offender);
+      if (!kept.includes(offender)) kept = [offender, ...kept].slice(0, 2);
+    }
+    return [category, kept];
   })) as TopicTags;
 }
 

@@ -99,3 +99,13 @@ test('a single passing mention is not enough for drugs or dui', () => {
   const kept = classifier.dropUnsupportedTags(tags, { title: 'Girlfriends', text: 'I will read the sign: if you have weapons or drugs on you, tell me. Were you drunk?' });
   assert.deepEqual([...kept.CONFLICT], []);
 });
+
+test('the partner named first in the title is the offender; the victim partner is dropped', () => {
+  const { classifier } = loadClassifier();
+  const run = (title, subjects) => [...classifier.dropUnsupportedTags({ LOCATION: [], SUBJECT: subjects, CONFLICT: [] }, { title, text: 'she was drunk, very drunk' }).SUBJECT];
+  assert.equal(classifier.titleOffender('When PARANOID Wives Snap Over Husbands’ Suspected Cheating'), 'wife');
+  assert.deepEqual(run('When PARANOID Wives Snap Over Husbands’ Suspected Cheating', ['wife', 'husband']), ['wife']);
+  assert.deepEqual(run('When HYSTERICAL Girlfriends Take Their Rage Way Too Far', ['wife', 'drunk_person']), ['girlfriend', 'drunk_person']);
+  assert.deepEqual(run('When NARCISSISTIC Ex Wives Think Their Husbands Still Belong to Them', ['ex_partner', 'wife']), ['ex_partner']);
+  assert.deepEqual(run('When Dumb Customers Refuse to Pay Taxi Fares', ['customer']), ['customer']);
+});
