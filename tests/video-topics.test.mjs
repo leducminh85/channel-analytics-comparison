@@ -44,11 +44,11 @@ test('AI output keeps only known tags, deduped and capped per category', () => {
   const { classifier } = loadClassifier();
   const tags = JSON.parse(JSON.stringify(classifier.normalizeTopicTags({
     locations: ['airport', 'airport', 'moon_base', 'home', 'school', 'bank'],
-    relationships: 'boyfriend_girlfriend',
+    subjects: 'girlfriend',
     conflicts: ['murder', 42, 'theft_shoplifting'],
   })));
-  assert.deepEqual(tags, { LOCATION: ['airport', 'home', 'school'], RELATIONSHIP: [], CONFLICT: ['murder', 'theft_shoplifting'] });
-  assert.deepEqual(JSON.parse(JSON.stringify(classifier.normalizeTopicTags(null))), { LOCATION: [], RELATIONSHIP: [], CONFLICT: [] });
+  assert.deepEqual(tags, { LOCATION: ['airport', 'home', 'school'], SUBJECT: [], CONFLICT: ['murder', 'theft_shoplifting'] });
+  assert.deepEqual(JSON.parse(JSON.stringify(classifier.normalizeTopicTags(null))), { LOCATION: [], SUBJECT: [], CONFLICT: [] });
 });
 
 test('every tag key is unique and labelled', () => {
@@ -81,4 +81,21 @@ test('cookie files are validated like deep-searching', () => {
 
 test('caption download sends only live youtube.com cookies', () => {
   assert.equal(youtubeCookieHeader(cookieFile), 'SID=abc; __Secure-1PSID=def');
+});
+
+test('tags the model tends to invent are dropped without supporting words', () => {
+  const { classifier } = loadClassifier();
+  const tags = { LOCATION: ['home'], SUBJECT: ['wife', 'girlfriend'], CONFLICT: ['assault_fight', 'drugs', 'dui'] };
+  const kept = JSON.parse(JSON.stringify(classifier.dropUnsupportedTags(tags, { title: 'When Clingy Girlfriends Get DUMPED', text: 'he was drunk, so drunk, and she hit him' })));
+  assert.deepEqual(kept, { LOCATION: ['home'], SUBJECT: ['girlfriend'], CONFLICT: ['assault_fight', 'dui'] });
+  const wives = JSON.parse(JSON.stringify(classifier.dropUnsupportedTags(tags, { title: 'Wives snap', text: 'cocaine was found in the car, more drugs in the bag' })));
+  assert.deepEqual(wives.SUBJECT, ['wife']);
+  assert.deepEqual(wives.CONFLICT, ['assault_fight', 'drugs']);
+});
+
+test('a single passing mention is not enough for drugs or dui', () => {
+  const { classifier } = loadClassifier();
+  const tags = { LOCATION: [], SUBJECT: [], CONFLICT: ['drugs', 'dui'] };
+  const kept = classifier.dropUnsupportedTags(tags, { title: 'Girlfriends', text: 'I will read the sign: if you have weapons or drugs on you, tell me. Were you drunk?' });
+  assert.deepEqual([...kept.CONFLICT], []);
 });

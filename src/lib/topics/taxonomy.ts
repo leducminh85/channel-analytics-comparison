@@ -2,13 +2,13 @@
 // cleanly ("airport" never splits into "the airport" / "airport terminal").
 // Add or rename tags here; keys are stored in the database, labels are display-only.
 
-export type TopicCategory = "LOCATION" | "RELATIONSHIP" | "CONFLICT";
+export type TopicCategory = "LOCATION" | "SUBJECT" | "CONFLICT";
 
 export type TopicTagDef = { key: string; label: string; hint: string };
 
 export const TOPIC_CATEGORIES: { key: TopicCategory; label: string; max: number }[] = [
   { key: "LOCATION", label: "Địa điểm", max: 3 },
-  { key: "RELATIONSHIP", label: "Nhân vật & Mối quan hệ", max: 3 },
+  { key: "SUBJECT", label: "Đối tượng", max: 2 },
   { key: "CONFLICT", label: "Xung đột", max: 3 },
 ];
 
@@ -39,25 +39,26 @@ export const TOPIC_TAGS: Record<TopicCategory, TopicTagDef[]> = {
     { key: "cinema", label: "Rạp chiếu phim", hint: "movie theater, cinema" },
     { key: "gym", label: "Phòng gym", hint: "gym, fitness center" },
   ],
-  RELATIONSHIP: [
-    { key: "husband_wife", label: "Vợ chồng", hint: "husband and wife, married couple, spouse" },
-    { key: "boyfriend_girlfriend", label: "Bạn trai / Bạn gái", hint: "boyfriend, girlfriend, dating partners, fiance" },
-    { key: "ex_partner", label: "Người yêu cũ / Vợ chồng cũ", hint: "ex-boyfriend, ex-girlfriend, ex-husband, ex-wife" },
-    { key: "parent_child", label: "Cha mẹ - Con cái", hint: "mother, father, son, daughter, parent, child" },
-    { key: "siblings", label: "Anh chị em", hint: "brother, sister, siblings" },
-    { key: "relatives", label: "Họ hàng", hint: "grandparent, uncle, aunt, cousin, in-laws" },
-    { key: "roommates", label: "Bạn cùng phòng", hint: "roommate, housemate" },
-    { key: "friends", label: "Bạn bè", hint: "friend, best friend, buddies" },
-    { key: "neighbors", label: "Hàng xóm", hint: "neighbor, next door" },
-    { key: "coworkers_boss", label: "Đồng nghiệp / Sếp", hint: "coworker, boss, employer, employee relationship" },
-    { key: "customer_employee", label: "Khách hàng - Nhân viên", hint: "customer vs cashier, manager, store staff, server" },
-    { key: "landlord_tenant", label: "Chủ nhà - Người thuê", hint: "landlord, tenant, eviction" },
-    { key: "teacher_student", label: "Giáo viên - Học sinh", hint: "teacher, student, principal" },
-    { key: "strangers", label: "Người lạ", hint: "strangers, random members of the public" },
-    { key: "judge_defendant", label: "Thẩm phán - Bị cáo", hint: "judge, defendant, lawyer, prosecutor" },
-    { key: "teen_minor", label: "Thiếu niên / Trẻ vị thành niên", hint: "teenager, minor, kid involved" },
-    { key: "elderly", label: "Người cao tuổi", hint: "elderly person, senior citizen" },
-    { key: "karen_entitled", label: "\"Karen\" / Người ngang ngược", hint: "entitled person, Karen, demands manager, refuses rules" },
+  SUBJECT: [
+    { key: "karen_entitled", label: "\"Karen\" / Người ngang ngược", hint: "entitled person, Karen, demands the manager, thinks rules do not apply to them" },
+    { key: "customer", label: "Khách hàng", hint: "customer or guest of a restaurant, store, salon, hotel, bar, club, casino, cinema or theme park (alone, couple, family or group)" },
+    { key: "passenger", label: "Hành khách", hint: "passenger of a plane, airport, bus, train, taxi, rideshare or cruise" },
+    { key: "employee", label: "Nhân viên", hint: "current employee or worker who causes the trouble" },
+    { key: "former_employee", label: "Nhân viên cũ", hint: "fired or former employee who comes back or retaliates" },
+    { key: "driver", label: "Tài xế", hint: "driver pulled over, road rage driver, reckless driver" },
+    { key: "drunk_person", label: "Người say xỉn", hint: "drunk or intoxicated person causing the trouble" },
+    { key: "wife", label: "Vợ", hint: "wife" },
+    { key: "husband", label: "Chồng", hint: "husband" },
+    { key: "girlfriend", label: "Bạn gái", hint: "girlfriend, fiancee" },
+    { key: "boyfriend", label: "Bạn trai", hint: "boyfriend, fiance" },
+    { key: "ex_partner", label: "Người yêu cũ / Vợ chồng cũ", hint: "ex-girlfriend, ex-boyfriend, ex-wife, ex-husband" },
+    { key: "parent", label: "Cha mẹ", hint: "mother or father, parent (e.g. leaves a child alone, fights at a school)" },
+    { key: "teen_minor", label: "Thiếu niên / Trẻ vị thành niên", hint: "teenager, minor, kid causing the trouble" },
+    { key: "elderly", label: "Người cao tuổi", hint: "elderly person, senior citizen causing the trouble" },
+    { key: "neighbor", label: "Hàng xóm", hint: "neighbor" },
+    { key: "tenant", label: "Người thuê nhà", hint: "tenant, renter, squatter" },
+    { key: "student", label: "Học sinh / Sinh viên", hint: "student" },
+    { key: "homeless", label: "Người vô gia cư", hint: "homeless person, transient" },
   ],
   CONFLICT: [
     { key: "theft_shoplifting", label: "Trộm cắp / Ăn cắp vặt", hint: "stealing, shoplifting, theft" },
@@ -72,7 +73,7 @@ export const TOPIC_TAGS: Record<TopicCategory, TopicTagDef[]> = {
     { key: "police_chase", label: "Rượt đuổi / Bỏ trốn", hint: "pursuit, fleeing police, chase, running away" },
     { key: "resisting_arrest", label: "Chống người thi hành", hint: "resisting arrest, refusing to comply, taser" },
     { key: "drugs", label: "Ma tuý", hint: "drugs found, drug possession, dealing, high on drugs, overdose" },
-    { key: "dine_and_dash", label: "Ăn quỵt / Không trả tiền", hint: "dine and dash, refusing to pay the bill, bar tab, walking out without paying" },
+    { key: "dine_and_dash", label: "Ăn quỵt / Không trả tiền", hint: "dine and dash, refusing to pay for food, a service (nails, hair, tattoo), a taxi fare, a hotel room or any bill" },
     { key: "flight_disruption", label: "Gây rối chuyến bay", hint: "missed flight, denied boarding, removed from plane, unruly passenger, emergency landing" },
     { key: "fraud_scam", label: "Lừa đảo", hint: "scam, fraud, fake check, identity theft, lying to cheat someone out of money" },
     { key: "trespassing", label: "Xâm phạm / Không chịu rời đi", hint: "trespassing, refusing to leave, banned from property" },
@@ -110,5 +111,5 @@ export function topicTagLabel(tag: string) {
 }
 
 export function isTopicCategory(value: unknown): value is TopicCategory {
-  return value === "LOCATION" || value === "RELATIONSHIP" || value === "CONFLICT";
+  return value === "LOCATION" || value === "SUBJECT" || value === "CONFLICT";
 }

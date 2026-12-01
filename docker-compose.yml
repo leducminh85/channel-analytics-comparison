@@ -24,7 +24,7 @@ services:
       - OLLAMA_BASE_URL=http://host.docker.internal:11434
       - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.2:3b}
       # Video topic tagging (captions via yt-dlp + local Ollama model)
-      - TOPIC_OLLAMA_MODEL=${TOPIC_OLLAMA_MODEL:-qwen2.5:3b}
+      - TOPIC_OLLAMA_MODEL=${TOPIC_OLLAMA_MODEL:-qwen3.5:9b}
       - TOPIC_CONCURRENCY=${TOPIC_CONCURRENCY:-1}
       - TOPIC_MIN_DELAY_SECONDS=${TOPIC_MIN_DELAY_SECONDS:-5}
       - TOPIC_MAX_DELAY_SECONDS=${TOPIC_MAX_DELAY_SECONDS:-10}

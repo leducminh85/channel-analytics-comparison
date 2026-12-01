@@ -66,7 +66,7 @@ Run the pagination/metadata regression checks with `node --test tests/youtube-vi
 
 ## Video topics (tab "Chủ đề")
 
-Each video gets AI tags in three groups: **Địa điểm** (location), **Nhân vật & Mối quan hệ** (people and relationships),
+Each video gets AI tags in three groups: **Địa điểm** (location), **Đối tượng** (who causes the trouble: Karen, customer, passenger, wife…),
 and **Xung đột** (main conflict/action). The worker downloads the video's captions with `yt-dlp` (manual English/Vietnamese
 first, then the spoken auto-caption track; the same approach as the deep-searching project), keeps the first 2,000 words and
 asks a local Ollama model to pick tags from the fixed list in `src/lib/topics/taxonomy.ts`. Videos without captions are tagged
@@ -79,12 +79,12 @@ of each channel's views comes from each tag.
 Cookies: copy valid Netscape `cookies.txt` files (e.g. from deep-searching `nextjs-app/data/`) into `data/`. The folder is git- and docker-ignored and mounted into the container by docker-compose.
 
 Requirements: `yt-dlp` (`pip install yt-dlp`; on Windows it runs as `python -m yt_dlp`) and Ollama with the model pulled
-(`ollama pull qwen2.5:3b`). Owners/editors press **Phân tích** to queue channels; the worker (`npm run worker`) processes
+(`ollama pull qwen3.5:9b`). Owners/editors press **Phân tích** to queue channels; the worker (`npm run worker`) processes
 newest videos first, one at a time with a random 5–10 s pause before each caption download like deep-searching (about 10 s per video, ~8k videos per day) and keeps tagging newly synced videos of those channels automatically.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `TOPIC_OLLAMA_MODEL` | `qwen2.5:3b` | Tagging model (deep-searching uses the heavier `qwen2.5:7b`) |
+| `TOPIC_OLLAMA_MODEL` | `qwen3.5:9b` | Tagging model (qwen2.5 3b/7b mislabel offenders and invent drugs) |
 | `OLLAMA_BASE_URL` | `http://localhost:11434` | Ollama server |
 | `TOPIC_CONCURRENCY` | `1` | Videos processed in parallel (1–4); deep-searching also runs 1 |
 | `TOPIC_CAPTION_WORDS` | `2000` | Caption words sent to the model |

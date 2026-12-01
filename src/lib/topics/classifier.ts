@@ -1,11 +1,11 @@
 import { TOPIC_CATEGORIES, TOPIC_TAGS, type TopicCategory } from "./taxonomy";
 
-// Deep-searching uses qwen2.5:7b for long summaries; tagging only needs short structured
-// output, so a 3B model is plenty and several times faster.
-export const TOPIC_MODEL = process.env.TOPIC_OLLAMA_MODEL || "qwen2.5:3b";
+// qwen2.5 (3b and 7b) kept tagging girlfriends as wives and inventing drugs; qwen3.5:9b
+// follows the rules below and answers in ~4 s per video on a 12 GB GPU (thinking off).
+export const TOPIC_MODEL = process.env.TOPIC_OLLAMA_MODEL || "qwen3.5:9b";
 const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
 
-const FIELDS: Record<TopicCategory, string> = { LOCATION: "locations", RELATIONSHIP: "relationships", CONFLICT: "conflicts" };
+const FIELDS: Record<TopicCategory, string> = { LOCATION: "locations", SUBJECT: "subjects", CONFLICT: "conflicts" };
 
 export type TopicTags = Record<TopicCategory, string[]>;
 
@@ -26,26 +26,43 @@ function tagList(category: TopicCategory) {
 
 export function buildTopicPrompt(input: { title: string; text: string; source: "CAPTION" | "TITLE" }) {
   return `You label YouTube videos for a content-research database (neutral archival indexing of already-published videos).
-Pick tags ONLY from the allowed lists, most important first. The title states the main theme; the text adds detail.
-Usually 1-2 tags per category; add a third only when it is clearly central. Use an empty list when nothing clearly applies.
-A tag must describe something that actually HAPPENS in the video, not something merely asked about or mentioned
-(e.g. an officer asking "have you been drinking or taking drugs?" is NOT drugs; a passing mention of a park is NOT park).
-Police officers appear in most videos: never tag a relationship just because police are involved.
-A family/romantic relationship tag requires the text to state it (e.g. "my wife", "her boyfriend").
-Never guess beyond the text.
-First write "story": one short sentence saying where the main events happen, who is involved and what they do. Then pick tags that match that sentence.
+Pick tags ONLY from the allowed lists, most important first. Use an empty list when nothing clearly applies.
+
+RULES
+1. The TITLE is the main source of truth. The ${input.source === "CAPTION" ? "transcript is only the first minutes of a long compilation" : "description is short"}, so use it to confirm details, never to override the title.
+2. subjects = WHO the offender is (the person causing the trouble, usually the plural noun in the title:
+   "Dumb Customers", "Karens", "Psycho Wives", "VIP Passengers"). Never the victim, never the police.
+   - "Karens" / entitled behaviour -> karen_entitled
+   - customers or guests of a restaurant, salon, shop, hotel, club, casino, cinema or theme park -> customer
+     (a family or a group of friends who eat and leave without paying are still customer)
+   - airport, plane, bus, train or taxi riders -> passenger
+   - fired or former workers -> former_employee; current workers -> employee
+   - "wives" -> wife, "husbands" -> husband, "girlfriends" -> girlfriend, "boyfriends" -> boyfriend,
+     "ex" / "ex-girlfriends" / "ex-wives" -> ex_partner. Use the exact word: never wife for a girlfriend.
+   - add drunk_person only when being drunk is central to the story.
+   Pick the 1-2 tags that best describe the offender.
+3. conflicts: tag only what the title or text explicitly shows happening.
+   - drugs ONLY if drugs are explicitly named (drugs, cocaine, meth, weed, pills, overdose) AND found, used or sold. Otherwise never.
+   - dui ONLY if drunk driving, a sobriety test or driving under the influence is explicitly described.
+   - not paying for food, a service (nails, hair, tattoo), a taxi fare, a hotel or any bill -> dine_and_dash,
+     NOT theft_shoplifting. theft_shoplifting is only for taking goods or property.
+   - An officer asking "have you been drinking or taking anything?" is NOT drugs and NOT dui; a passing mention of a park is NOT park.
+4. Police appear in most videos: never add a subject or conflict just because police are involved.
+5. Usually 1-2 tags per category; a third only when clearly central. Never guess beyond the text.
+
+First write "story": one short sentence saying where the main events happen, who the offender is, who the victim is and what happens. Then pick tags that match that sentence.
 
 locations (max 3) — where the main events happen:
 ${tagList("LOCATION")}
 
-relationships (max 3) — who is involved and how they relate to each other:
-${tagList("RELATIONSHIP")}
+subjects (max 2) — who the offender is:
+${tagList("SUBJECT")}
 
 conflicts (max 3) — the main conflict / action of the story:
 ${tagList("CONFLICT")}
 
 Video title: ${input.title}
-${input.source === "CAPTION" ? "Transcript (first part)" : "Description"}:
+${input.source === "CAPTION" ? "Transcript (first minutes only)" : "Description"}:
 ${input.text}`;
 }
 
@@ -59,6 +76,33 @@ export function normalizeTopicTags(raw: unknown): TopicTags {
   })) as TopicTags;
 }
 
+// Tags the model likes to invent: each is kept only when its words really appear in the title or
+// text, `min` times or more (a single booking-room sign saying "weapons or drugs" is not a drug case).
+const EVIDENCE: Partial<Record<TopicCategory, Record<string, { words: RegExp; min: number }>>> = {
+  SUBJECT: {
+    wife: { words: /\b(wife|wives)/gi, min: 1 },
+    husband: { words: /\bhusband/gi, min: 1 },
+    girlfriend: { words: /\b(girlfriend|gf|fiancee)/gi, min: 1 },
+    boyfriend: { words: /\b(boyfriend|bf|fiance)\b/gi, min: 1 },
+    ex_partner: { words: /\b(ex|ex-\w+|exes|former (wife|husband|girlfriend|boyfriend))\b/gi, min: 1 },
+    drunk_person: { words: /\b(drunk|intoxicated|wasted|under the influence|been drinking|too much to drink)/gi, min: 2 },
+  },
+  CONFLICT: {
+    drugs: { words: /\b(drugs?|cocaine|meth|heroin|fentanyl|weed|marijuana|pills|overdos)/gi, min: 2 },
+    dui: { words: /\b(dui|dwi|drunk|sobriety|intoxicated|under the influence|breathalyzer)/gi, min: 2 },
+    dine_and_dash: { words: /\b(pay|paid|bill|check|tab|dine and dash|dash)/gi, min: 2 },
+  },
+};
+
+export function dropUnsupportedTags(tags: TopicTags, input: { title: string; text: string }): TopicTags {
+  const haystack = `${input.title}\n${input.text}`;
+  const mentions = (words: RegExp) => haystack.match(words)?.length ?? 0;
+  return Object.fromEntries(Object.entries(tags).map(([category, list]) => {
+    const rules = EVIDENCE[category as TopicCategory] ?? {};
+    return [category, list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= rules[tag].min)];
+  })) as TopicTags;
+}
+
 export async function classifyTopics(input: { title: string; text: string; source: "CAPTION" | "TITLE" }): Promise<TopicTags> {
   let response: Response;
   try {
@@ -69,6 +113,8 @@ export async function classifyTopics(input: { title: string; text: string; sourc
       body: JSON.stringify({
         model: TOPIC_MODEL,
         stream: false,
+        // Reasoning mode multiplies the time per video and is not needed for picking tags.
+        think: false,
         format: schema(),
         keep_alive: "30m",
         messages: [{ role: "user", content: buildTopicPrompt(input) }],
@@ -85,7 +131,7 @@ export async function classifyTopics(input: { title: string; text: string; sourc
   }
   const body = await response.json() as { message?: { content?: string } };
   try {
-    return normalizeTopicTags(JSON.parse(body.message?.content || "{}"));
+    return dropUnsupportedTags(normalizeTopicTags(JSON.parse(body.message?.content || "{}")), input);
   } catch {
     throw new Error("AI trả kết quả không phải JSON hợp lệ.");
   }
