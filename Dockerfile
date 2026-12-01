@@ -1,9 +1,10 @@
 FROM node:22-bookworm-slim
 
 # Install OpenSSL for Prisma, CA certificates for outbound API calls,
-# and yt-dlp (Python) for downloading video captions used by topic tagging
+# yt-dlp (Python) for downloading video captions used by topic tagging, and a font so
+# the numbered thumbnail grids sent to the tagging AI render their labels
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends openssl ca-certificates python3 python3-pip \
+  && apt-get install -y --no-install-recommends openssl ca-certificates python3 python3-pip fonts-dejavu-core \
   && pip3 install --no-cache-dir --break-system-packages "yt-dlp[default]" \
   && rm -rf /var/lib/apt/lists/*
 
