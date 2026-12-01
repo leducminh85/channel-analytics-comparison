@@ -18,6 +18,11 @@ type VideoItem = {
   contentDetails?: { duration?: string };
 };
 
+export class YoutubeApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
+
 export async function youtubeGet<T>(resource: string, params: Record<string, string>): Promise<T> {
   const key = process.env.YOUTUBE_API_KEY;
   if (!key) throw new Error("Chưa cấu hình YOUTUBE_API_KEY.");
@@ -32,7 +37,7 @@ export async function youtubeGet<T>(resource: string, params: Record<string, str
     const data = await response.json();
     if (!response.ok) {
       const reason = data.error?.errors?.[0]?.reason;
-      throw new Error(reason === "quotaExceeded" || reason === "dailyLimitExceeded"
+      throw new YoutubeApiError(response.status, reason === "quotaExceeded" || reason === "dailyLimitExceeded"
         ? "Đã hết hạn mức YouTube API. Hãy thử lại sau khi hạn mức được cấp lại."
         : `YouTube API không trả dữ liệu (HTTP ${response.status}). Hãy kiểm tra API key và thử lại.`);
     }
@@ -48,9 +53,17 @@ export async function fetchVideoPage(channelId: string, pageToken = "", savedPla
     playlistId = channel.items?.[0]?.contentDetails.relatedPlaylists.uploads;
   }
   if (!playlistId) throw new Error("No uploads playlist found");
-  const page = await youtubeGet<{ nextPageToken?: string; items: { contentDetails: { videoId?: string } }[] }>("playlistItems", {
-    part: "contentDetails", playlistId, maxResults: "50", ...(pageToken ? { pageToken } : {}),
-  });
+  type PlaylistPage = { nextPageToken?: string; items: { contentDetails: { videoId?: string } }[] };
+  let page: PlaylistPage;
+  try {
+    page = await youtubeGet<PlaylistPage>("playlistItems", {
+      part: "contentDetails", playlistId, maxResults: "50", ...(pageToken ? { pageToken } : {}),
+    });
+  } catch (error) {
+    // A channel that removed or hid every upload has no readable uploads playlist: nothing to sync.
+    if (error instanceof YoutubeApiError && error.status === 404 && !pageToken) return { videos: [], playlistId, nextPageToken: "" };
+    throw error;
+  }
   const ids = [...new Set(page.items.map(item => item.contentDetails.videoId).filter((id): id is string => Boolean(id)))];
   const details = ids.length ? await youtubeGet<{ items: VideoItem[] }>("videos", {
     part: "snippet,contentDetails,statistics", id: ids.join(","), maxResults: "50",

@@ -62,3 +62,22 @@ test('API quota failure is visible and never treated as an empty success', async
     if (key === undefined) delete process.env.YOUTUBE_API_KEY; else process.env.YOUTUBE_API_KEY = key;
   }
 });
+
+test('a channel whose uploads playlist is gone syncs as empty instead of retrying', async () => {
+  const originalFetch = globalThis.fetch;
+  const key = process.env.YOUTUBE_API_KEY;
+  process.env.YOUTUBE_API_KEY = 'test-key';
+  globalThis.fetch = async input => {
+    const resource = new URL(input).pathname.split('/').at(-1);
+    if (resource === 'channels') return Response.json({ items: [{ contentDetails: { relatedPlaylists: { uploads: 'UUgone' } } }] });
+    return Response.json({ error: { errors: [{ reason: 'playlistNotFound' }] } }, { status: 404 });
+  };
+  try {
+    const pages = [];
+    for await (const page of fetchVideoPages('channel')) pages.push(page);
+    assert.deepEqual(pages, [[]]);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (key === undefined) delete process.env.YOUTUBE_API_KEY; else process.env.YOUTUBE_API_KEY = key;
+  }
+});
