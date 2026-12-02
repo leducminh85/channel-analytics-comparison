@@ -1,4 +1,4 @@
-import { TOPIC_CATEGORIES, TOPIC_TAGS, type TopicCategory } from "./taxonomy";
+import { TOPIC_CATEGORIES, activeTopicTags, isTopicTagEnabled, type TopicCategory } from "./taxonomy";
 
 // qwen2.5 (3b and 7b) kept tagging girlfriends as wives and inventing drugs; qwen3.5:9b
 // follows the rules below and answers in ~4 s per video on a 12 GB GPU (thinking off).
@@ -13,7 +13,7 @@ export class OllamaUnavailableError extends Error {}
 
 function schema() {
   const properties = Object.fromEntries(TOPIC_CATEGORIES.map(category => [FIELDS[category.key], {
-    type: "array", maxItems: category.max, items: { type: "string", enum: TOPIC_TAGS[category.key].map(tag => tag.key) },
+    type: "array", maxItems: category.max, items: { type: "string", enum: activeTopicTags(category.key).map(tag => tag.key) },
   }]));
   // A one-sentence story summary first grounds the small model before it picks tags
   // (without it qwen2.5:3b tends to pick whatever tag is listed first).
@@ -21,7 +21,7 @@ function schema() {
 }
 
 export function tagList(category: TopicCategory) {
-  return TOPIC_TAGS[category].map(tag => `- ${tag.key}: ${tag.hint}`).join("\n");
+  return activeTopicTags(category).map(tag => `- ${tag.key}: ${tag.hint}`).join("\n");
 }
 
 export function buildTopicPrompt(input: { title: string; text: string; source: "CAPTION" | "TITLE" }) {
@@ -69,7 +69,7 @@ ${input.text}`;
 export function normalizeTopicTags(raw: unknown): TopicTags {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   return Object.fromEntries(TOPIC_CATEGORIES.map(category => {
-    const allowed = new Set(TOPIC_TAGS[category.key].map(tag => tag.key));
+    const allowed = new Set(activeTopicTags(category.key).map(tag => tag.key));
     const list = Array.isArray(value[FIELDS[category.key]]) ? value[FIELDS[category.key]] as unknown[] : [];
     const picked = [...new Set(list.filter((tag): tag is string => typeof tag === "string" && allowed.has(tag)))];
     return [category.key, picked.slice(0, category.max)];
@@ -268,7 +268,7 @@ export function withTitleTags(tags: TopicTags, title: string): TopicTags {
   // A subject word the title only uses after the offender ("...Punches Publix Employee") names the victim.
   for (const [tag, words] of TITLE_SUBJECTS) if (words.test(title) && !fromTitle.SUBJECT.includes(tag)) victims.add(tag);
   return Object.fromEntries(TOPIC_CATEGORIES.map(category => {
-    let merged = [...new Set([...fromTitle[category.key], ...tags[category.key]])];
+    let merged = [...new Set([...fromTitle[category.key], ...tags[category.key]])].filter(isTopicTagEnabled);
     if (category.key === "SUBJECT") merged = merged.filter(tag => !victims.has(tag));
     // A deadly crash is not a murder.
     if (category.key === "CONFLICT" && merged.includes("fatal_crash")) merged = merged.filter(tag => tag !== "murder");

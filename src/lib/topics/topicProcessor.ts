@@ -3,6 +3,7 @@ import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
 import { fetchCaption, firstWords } from "./captions";
 import { classifyTopics, OllamaUnavailableError, TOPIC_MODEL } from "./classifier";
+import { refreshTagOverrides } from "./tagOverrides";
 
 const BATCH_SIZE = 10;
 const MAX_ATTEMPTS = 3;
@@ -134,6 +135,7 @@ export async function runTopicLoop(shouldStop: () => boolean) {
         orderBy: [{ requestedAt: "asc" }, { channelId: "asc" }],
       });
       if (!task) { await pause(5000); continue; }
+      await refreshTagOverrides();
       await processBatch(task);
     } catch (error) {
       console.error("[Topics] Loop error", error);

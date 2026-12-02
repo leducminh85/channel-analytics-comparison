@@ -160,3 +160,14 @@ test('titles naming neither an offender nor an act are generic (tagged from the 
   assert.equal(classifier.isGenericTitle('When Dumb Customers Think Stores Can\'t Say NO to Them'), false);
   assert.equal(classifier.isGenericTitle('Man Tries to Outrun Police Horse'), false);
 });
+
+test('tags an admin deleted are never offered to or kept from the AI', () => {
+  const { taxonomy, classifier } = loadClassifier();
+  taxonomy.setDisabledTopicTags(['drugs', 'karen_entitled']);
+  assert.ok(!classifier.tagList('CONFLICT').includes('- drugs:'));
+  const tags = JSON.parse(JSON.stringify(classifier.normalizeTopicTags({ conflicts: ['drugs', 'theft_shoplifting'], subjects: ['karen_entitled'] })));
+  assert.deepEqual(tags, { LOCATION: [], SUBJECT: [], CONFLICT: ['theft_shoplifting'] });
+  const merged = classifier.withTitleTags(tags, 'Entitled Karen Caught With Drugs');
+  assert.deepEqual(JSON.parse(JSON.stringify(merged)).SUBJECT, []);
+  assert.deepEqual(JSON.parse(JSON.stringify(merged)).CONFLICT, ['theft_shoplifting']);
+});

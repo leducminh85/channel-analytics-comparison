@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Shield,
   FolderKanban,
+  Tags,
   PanelLeftClose,
   X,
 } from "lucide-react";
@@ -130,6 +131,24 @@ export default function Sidebar({
               }`}
             />
             Tất cả nhóm
+          </Link>
+        )}
+
+        {isAdmin && (
+          <Link
+            href="/admin/tags"
+            className={`group mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-all duration-150 ${
+              pathname === "/admin/tags"
+                ? "bg-[#EEE9FF] text-[#7357FF] font-semibold shadow-xs"
+                : "text-[#667085] hover:bg-[#F7F9FF] hover:text-[#20263A]"
+            }`}
+          >
+            <Tags
+              className={`h-[18px] w-[18px] transition-colors ${
+                pathname === "/admin/tags" ? "text-[#7357FF]" : "text-[#667085] group-hover:text-[#20263A]"
+              }`}
+            />
+            Quản lý tag
           </Link>
         )}
 

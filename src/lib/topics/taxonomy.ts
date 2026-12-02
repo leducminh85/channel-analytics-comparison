@@ -121,3 +121,21 @@ export function topicTagLabel(tag: string) {
 export function isTopicCategory(value: unknown): value is TopicCategory {
   return value === "LOCATION" || value === "SUBJECT" || value === "CONFLICT";
 }
+
+// Tags an admin deleted (topic_tag_overrides): the AI is no longer offered them and never writes them.
+// Set by the worker from the database (see tagOverrides.ts); empty means every tag is in use.
+const disabledTags = new Set<string>();
+
+export function setDisabledTopicTags(tags: Iterable<string>) {
+  disabledTags.clear();
+  for (const tag of tags) disabledTags.add(tag);
+}
+
+export function isTopicTagEnabled(tag: string) {
+  return !disabledTags.has(tag);
+}
+
+/** The tags the AI may pick in a category right now. */
+export function activeTopicTags(category: TopicCategory) {
+  return TOPIC_TAGS[category].filter(tag => !disabledTags.has(tag.key));
+}

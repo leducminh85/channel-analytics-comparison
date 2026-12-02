@@ -328,3 +328,14 @@ model TopicBackfillLog {
   @@index([createdAt])
   @@map("topic_backfill_logs")
 }
+
+// Admin edits to the built-in tag list (src/lib/topics/taxonomy.ts): a renamed label, or a tag
+// removed from every video that the AI no longer assigns.
+model TopicTagOverride {
+  tag       String   @id
+  label     String?
+  deleted   Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+
+  @@map("topic_tag_overrides")
+}

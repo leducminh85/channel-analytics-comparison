@@ -1,7 +1,8 @@
 import sharp from "sharp";
 import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
-import { TOPIC_CATEGORIES, TOPIC_TAGS, topicTagLabel, type TopicCategory } from "./taxonomy";
+import { TOPIC_CATEGORIES, activeTopicTags, topicTagLabel, type TopicCategory } from "./taxonomy";
+import { refreshTagOverrides } from "./tagOverrides";
 import {
   OLLAMA_URL, TOPIC_MODEL, OllamaUnavailableError, classifyTopics, dropUnsupportedTags, isGenericTitle, normalizeTopicTags, tagList, withTitleTags,
   type TopicTags,
@@ -146,7 +147,7 @@ function batchSchema(count: number) {
       n: { type: "integer" },
       story: { type: "string" },
       ...Object.fromEntries(TOPIC_CATEGORIES.map(category => [FIELDS[category.key], {
-        type: "array", maxItems: category.max, items: { type: "string", enum: TOPIC_TAGS[category.key].map(tag => tag.key) },
+        type: "array", maxItems: category.max, items: { type: "string", enum: activeTopicTags(category.key).map(tag => tag.key) },
       }])),
     },
     required: ["n", "story", ...Object.values(FIELDS)],
@@ -280,6 +281,7 @@ export async function runBackfillLoop(shouldStop: () => boolean) {
         await pause(30000);
         continue;
       }
+      await refreshTagOverrides();
       const gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(settings.gridSize) ? settings.gridSize : 1;
       const videos = await nextBackfillVideos(settings.perChannel, gridSize);
       if (!videos.length) {

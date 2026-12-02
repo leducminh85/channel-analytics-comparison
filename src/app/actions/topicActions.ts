@@ -7,7 +7,7 @@ import prisma from "@/lib/prisma";
 import { getSessionUserId, requireGroupAccess } from "@/lib/groupAccess";
 import { MIN_VIDEO_DURATION_SECONDS } from "@/lib/services/youtubeVideos";
 import { publicationRange } from "@/lib/videoFilters";
-import { topicTagLabel } from "@/lib/topics/taxonomy";
+import { topicTagLabeler } from "@/lib/topics/tagOverrides";
 import { TOPIC_ACTIVE_STATUSES, pendingTopicWhere } from "@/lib/topics/topicProcessor";
 
 export type TopicRangeInput = { months?: number; startDate?: string; endDate?: string };
@@ -79,8 +79,9 @@ export async function getTopicOverview(input: TopicRangeInput & { groupId: strin
   const taskMap = new Map(tasks.map(task => [task.channelId, task]));
   const pendingMap = new Map(pending.map(row => [row.channelId, row._count._all]));
 
+  const label = await topicTagLabeler();
   const tags = tagRows
-    .map(row => ({ tag: row.tag, label: topicTagLabel(row.tag), videos: row.videos, views: Number(row.views) }))
+    .map(row => ({ tag: row.tag, label: label(row.tag), videos: row.videos, views: Number(row.views) }))
     .sort((a, b) => b.views - a.views || b.videos - a.videos);
 
   const channelSummaries = channels.map(channel => {
@@ -132,11 +133,12 @@ export async function listTopicVideos(input: TopicRangeInput & { groupId: string
       topicTags: { select: { category: true, tag: true } },
     },
   });
+  const label = await topicTagLabeler();
   return videos.map(video => ({
     ...video,
     viewCount: video.viewCount.toString(),
     publishedAt: video.publishedAt?.toISOString() ?? null,
-    topicTags: [...new Set(video.topicTags.map(tag => tag.tag))].map(tag => ({ tag, label: topicTagLabel(tag) })),
+    topicTags: [...new Set(video.topicTags.map(tag => tag.tag))].map(tag => ({ tag, label: label(tag) })),
   }));
 }
 
