@@ -59,6 +59,12 @@ export const TOPIC_TAGS: Record<TopicCategory, TopicTagDef[]> = {
     { key: "tenant", label: "Người thuê nhà", hint: "tenant, renter, squatter" },
     { key: "student", label: "Học sinh / Sinh viên", hint: "student" },
     { key: "homeless", label: "Người vô gia cư", hint: "homeless person, transient" },
+    { key: "thief", label: "Kẻ trộm / Shoplifter", hint: "thief, shoplifter, robber, burglar" },
+    { key: "scammer", label: "Kẻ lừa đảo", hint: "scammer, con artist, fraudster" },
+    { key: "killer", label: "Hung thủ / Kẻ giết người", hint: "killer, murderer, the person who killed someone" },
+    { key: "drug_dealer", label: "Kẻ buôn ma tuý / buôn lậu", hint: "drug dealer, trafficker, smuggler" },
+    { key: "child", label: "Con cái", hint: "son or daughter who attacks or wrongs their own parent" },
+    { key: "relative", label: "Họ hàng", hint: "in-law, uncle, aunt, cousin, grandchild, sibling" },
   ],
   CONFLICT: [
     { key: "theft_shoplifting", label: "Trộm cắp / Ăn cắp vặt", hint: "stealing, shoplifting, theft" },
@@ -92,6 +98,8 @@ export const TOPIC_TAGS: Record<TopicCategory, TopicTagDef[]> = {
     { key: "cheating_infidelity", label: "Ngoại tình / Phản bội", hint: "cheating, affair, infidelity, jealousy" },
     { key: "custody_dispute", label: "Tranh chấp quyền nuôi con", hint: "custody dispute, child exchange" },
     { key: "warrant_arrest", label: "Bắt theo lệnh truy nã", hint: "outstanding warrant, wanted person arrested" },
+    { key: "fatal_crash", label: "Tai nạn chết người", hint: "fatal crash, killed a pedestrian, deadly accident, hit and run" },
+    { key: "hate_racism", label: "Phân biệt chủng tộc / thù ghét", hint: "racist rant, racial slurs, hate crime" },
   ],
 };
 

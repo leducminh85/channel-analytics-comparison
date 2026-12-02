@@ -9,7 +9,7 @@ import {
 } from "@/lib/topics/thumbnailBackfill";
 
 // Measured with qwen3.5:9b on an RTX 3060, thumbnails included.
-const SECONDS_PER_VIDEO: Record<number, number> = { 1: 2.2, 2: 1.8, 4: 1.5 };
+const SECONDS_PER_VIDEO: Record<number, number> = { 1: 2.8, 2: 2.1, 4: 1.7 };
 
 async function requireAdmin() {
   const session = await getServerSession(authOptions);
@@ -55,8 +55,18 @@ export async function updateTopicBackfill(input: Partial<{ enabled: boolean; sta
   if (input.startHour !== undefined) data.startHour = hour(input.startHour);
   if (input.endHour !== undefined) data.endHour = hour(input.endHour);
   if (input.perChannel !== undefined) data.perChannel = Math.min(500, Math.max(1, Math.floor(Number(input.perChannel) || 50)));
-  if (input.gridSize !== undefined) data.gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(Number(input.gridSize)) ? Number(input.gridSize) : 2;
+  if (input.gridSize !== undefined) data.gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(Number(input.gridSize)) ? Number(input.gridSize) : 1;
   await prisma.topicBackfill.upsert({ where: { id: BACKFILL_ID }, create: { id: BACKFILL_ID, ...data }, update: data });
+  return getTopicBackfillStatus();
+}
+
+/** Stops the run in progress: turns the nightly run off and ends any manual run. */
+export async function stopTopicBackfill() {
+  await requireAdmin();
+  await prisma.topicBackfill.upsert({
+    where: { id: BACKFILL_ID }, create: { id: BACKFILL_ID, enabled: false }, update: { enabled: false, forceUntil: null },
+  });
+  await prisma.topicBackfillLog.create({ data: { level: "INFO", message: "Đã dừng theo yêu cầu (tắt tự chạy mỗi đêm)." } });
   return getTopicBackfillStatus();
 }
 

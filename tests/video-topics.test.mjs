@@ -9,7 +9,7 @@ function loadClassifier() {
   const load = (file, requireFn) => {
     const exports = {};
     const code = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    vm.runInNewContext(code, { exports, process, require: requireFn, Map, Set, Object, Array, JSON, Error });
+    vm.runInNewContext(code, { exports, process, require: requireFn, Map, Set, Object, Array, JSON, Error, RegExp });
     return exports;
   };
   const taxonomy = load('src/lib/topics/taxonomy.ts', () => ({}));
@@ -115,4 +115,48 @@ test('in rescue titles the offender is named after "from"', () => {
   assert.equal(classifier.titleOffender('Cops Rescue Boyfriends From The Most Psycho Girlfriends'), 'girlfriend');
   assert.equal(classifier.titleOffender('When Cops Save Boyfriends From Psycho Ex-Girlfriends'), 'ex_partner');
   assert.equal(classifier.titleOffender('When Psycho Wives Think Beating Husbands Is Totally Normal'), 'wife');
+});
+
+test('crimes and offenders named in the title become tags; victims named by the offender do not', () => {
+  const { classifier } = loadClassifier();
+  const k = title => JSON.parse(JSON.stringify(classifier.titleKeywordTags(title)));
+  assert.deepEqual(k('Killer Husband Realizes Wife Is Still Breathing').CONFLICT, ['murder']);
+  assert.deepEqual(k('The Moment She Realized She Killed a Pedestrian').CONFLICT, ['fatal_crash']);
+  assert.deepEqual(k('Routine Traffic Stop Turns Into Gigantic Drug Bust').CONFLICT, ['drugs']);
+  assert.deepEqual(k('Home Depot Thief Tries to Flee with $1,600+ Cart').SUBJECT, ['thief']);
+  assert.deepEqual(k('Abusive Woman Punches Publix Employee In Front Of Police'), { LOCATION: [], SUBJECT: [], CONFLICT: ['assault_fight'] });
+  assert.deepEqual(k('COPS Give Out-Of-Control TEENS A BRUTAL Reality Check').SUBJECT, ['teen_minor']);
+  assert.deepEqual(k('When Dumb Employees Get FIRED and Throw a Tantrum').SUBJECT, ['former_employee']);
+  const partners = classifier.titlePartners('Husband Beater Caught Red-Handed, Slapping Husband While Baby Is In The Hospital');
+  assert.equal(partners.offender, null);
+  assert.ok(partners.victims.has('husband'));
+  const merged = classifier.withTitleTags({ LOCATION: ['hospital'], SUBJECT: ['husband'], CONFLICT: ['domestic_violence'] }, 'Husband Beater Caught Red-Handed, Slapping Husband');
+  assert.deepEqual(JSON.parse(JSON.stringify(merged)), { LOCATION: ['hospital'], SUBJECT: [], CONFLICT: ['assault_fight', 'domestic_violence'] });
+});
+
+test('people named after the act, after his/her or by whoever finds out are victims, not offenders', () => {
+  const { classifier } = loadClassifier();
+  const k = title => JSON.parse(JSON.stringify(classifier.titleKeywordTags(title)));
+  assert.deepEqual(k('Unhinged Daughter Attacks Mom On Bodycam').SUBJECT, ['child']);
+  assert.deepEqual(k('2 Sisters Beat Up Boyfriend Over Tax Money').SUBJECT, ['relative']);
+  assert.deepEqual(k('Dad Discovers Son-in-Law Just Killed His Pregnant Daughter').SUBJECT, ['relative']);
+  assert.deepEqual(k('Mom Had No Idea Her 16-Year-Old Son Is A Killer').SUBJECT.slice(0, 2), ['killer', 'teen_minor']);
+  assert.deepEqual(k('“You Can’t Touch Me!” — Entitled Teen Gets Humbled').SUBJECT, ['karen_entitled', 'teen_minor']);
+  assert.deepEqual(k('Woman With Child in Car Rams Police Cars').SUBJECT, []);
+  assert.ok(classifier.titlePartners('SWAT Raid Pastor Moments After He Executes His Wife').victims.has('wife'));
+  assert.ok(classifier.titlePartners('2 Sisters Beat Up Boyfriend Over Tax Money').victims.has('boyfriend'));
+  assert.deepEqual(k('SWAT Raid Pastor Moments After He Executes His Wife').CONFLICT, ['murder']);
+  assert.deepEqual(k('When Dumb Motel Guests Think They Can\'t Be Kicked Out').CONFLICT, []);
+  assert.deepEqual(k('Predator College Student Arrested After Police Find His Hidden Camera'), { LOCATION: [], SUBJECT: ['student'], CONFLICT: ['sexual_offense'] });
+  assert.deepEqual(k('Drunk Crash: This Woman Worsens Arrest').CONFLICT, ['dui']);
+});
+
+test('titles naming neither an offender nor an act are generic (tagged from the caption)', () => {
+  const { classifier } = loadClassifier();
+  assert.equal(classifier.isGenericTitle('Camera Captures What No One Was Supposed To See'), true);
+  assert.equal(classifier.isGenericTitle('Police Immediately Knew Something Wasn\'t Right'), true);
+  assert.equal(classifier.isGenericTitle('Live PD: Top 5 Busts | A&E'), true);
+  assert.equal(classifier.isGenericTitle('When Psycho Ex Girlfriends Turn Breakups Into Crime Scenes'), false);
+  assert.equal(classifier.isGenericTitle('When Dumb Customers Think Stores Can\'t Say NO to Them'), false);
+  assert.equal(classifier.isGenericTitle('Man Tries to Outrun Police Horse'), false);
 });

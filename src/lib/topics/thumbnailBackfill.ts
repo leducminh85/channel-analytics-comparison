@@ -2,11 +2,16 @@ import sharp from "sharp";
 import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
 import { TOPIC_CATEGORIES, TOPIC_TAGS, topicTagLabel, type TopicCategory } from "./taxonomy";
-import { OLLAMA_URL, TOPIC_MODEL, OllamaUnavailableError, dropUnsupportedTags, normalizeTopicTags, tagList } from "./classifier";
+import {
+  OLLAMA_URL, TOPIC_MODEL, OllamaUnavailableError, classifyTopics, dropUnsupportedTags, isGenericTitle, normalizeTopicTags, tagList, withTitleTags,
+  type TopicTags,
+} from "./classifier";
+import { fetchCaption } from "./captions";
 
 // Initial tagging data: each channel's most popular videos are tagged from their thumbnail and
 // title, several thumbnails per AI call, only inside a night-time window (Vietnam time).
-// No captions are downloaded, so YouTube rate limits do not apply.
+// Titles that name neither an offender nor an act ("Camera Captures What No One Was Supposed To See")
+// are tagged from the caption instead, falling back to the thumbnail when YouTube gives none.
 
 export const BACKFILL_ID = "default";
 export const BACKFILL_GRID_SIZES = [1, 2, 4] as const;
@@ -111,9 +116,13 @@ the caption text written on it) to confirm where it happens, who the offender is
 Pick tags ONLY from the allowed lists; usually 1-2 per category. Tag only what the title or thumbnail clearly shows.
 subjects = WHO the offender is (the person causing the trouble), usually a noun in the title ("Dumb Customers" -> customer,
 "Passengers" -> passenger, "Target Employee" -> employee, "Karens" / "Entitled Woman" -> karen_entitled, "Teen" -> teen_minor,
-"Wives" -> wife, "Girlfriends" -> girlfriend). Never the victim or the police: in "Cops Save Boyfriends From Psycho
-Girlfriends" the offender is girlfriend. customer ONLY for someone buying from or staying at a business (shop, restaurant,
-salon, hotel, bar); a driver, thief, drug dealer, suspect or passer-by is NOT a customer. If no listed subject fits, use an empty list.
+"Wives" -> wife, "Girlfriends" -> girlfriend, "Shoplifters" / "Thief" -> thief, "Scammer" -> scammer, "Killer" -> killer,
+"Drug Dealers" / "Trafficker" -> drug_dealer, "Daughter Attacks Mom" -> child, "Son-in-Law" -> relative).
+Never the victim or the police: in "Cops Save Boyfriends From Psycho Girlfriends" the offender is girlfriend; in
+"Husband Beater" the husband is the victim. customer ONLY for someone buying from or staying at a business (shop,
+restaurant, salon, hotel, bar); a shoplifter is thief, and a driver, drug dealer, suspect or passer-by is NOT a customer.
+If no listed subject fits, use an empty list.
+conflicts: when the title names the act (kill, steal, scam, punch, chase, drugs, crash), always tag it.
 Not paying for food, a service, a taxi/rideshare fare or a bill -> dine_and_dash (not theft_shoplifting).
 Return one entry per video with its number n and "story": one sentence describing what its thumbnail shows.
 
@@ -173,21 +182,66 @@ export async function classifyThumbnailBatch(videos: BackfillVideo[]) {
   (parsed.videos ?? []).forEach((entry, index) => {
     const video = videos[(Number.isInteger(entry.n) ? entry.n! : index + 1) - 1];
     if (!video || results.has(video.id)) return;
-    results.set(video.id, dropUnsupportedTags(normalizeTopicTags(entry), { title: video.title, text: entry.story ?? "" }, { relaxed: true }));
+    results.set(video.id, withTitleTags(dropUnsupportedTags(normalizeTopicTags(entry), { title: video.title, text: entry.story ?? "" }, { relaxed: true }), video.title));
   });
   return results;
 }
 
+// Shared with the caption tagging loop: once YouTube blocks caption downloads, both stop for a while.
+const CAPTION_COOLDOWN_KEY = "youtube-captions";
+const CAPTION_COOLDOWN_MS = 30 * 60000;
+const CAPTION_DELAY_MS = [5000, 10000];
+
+/** Tags from the caption (stored or downloaded now); null when there is none to use. */
+async function captionTags(video: BackfillVideo): Promise<TopicTags | null> {
+  const row = await prisma.channelVideo.findUnique({ where: { id: video.id }, select: { caption: true, captionStatus: true } });
+  let text = row?.captionStatus === "OK" ? row.caption : null;
+  if (!text) {
+    if (row && row.captionStatus !== "PENDING") return null;
+    const cooldown = await prisma.apiCooldown.findUnique({ where: { key: CAPTION_COOLDOWN_KEY } });
+    if (cooldown && cooldown.until > new Date()) return null;
+    await pause(CAPTION_DELAY_MS[0] + Math.random() * (CAPTION_DELAY_MS[1] - CAPTION_DELAY_MS[0]));
+    const caption = await fetchCaption(video.id).catch(error => ({ status: "UNAVAILABLE" as const, reason: (error as Error).message }));
+    if (caption.status === "BLOCKED") {
+      const until = new Date(Date.now() + CAPTION_COOLDOWN_MS);
+      await prisma.apiCooldown.upsert({ where: { key: CAPTION_COOLDOWN_KEY }, create: { key: CAPTION_COOLDOWN_KEY, until }, update: { until } });
+      await log("ERROR", "YouTube tạm chặn tải caption, 30 phút tới dùng thumbnail cho cả tiêu đề chung chung.", video);
+      return null;
+    }
+    const ok = caption.status === "OK";
+    await prisma.channelVideo.update({ where: { id: video.id }, data: {
+      hasCaption: ok, captionCheckedAt: new Date(), captionStatus: caption.status,
+      caption: ok ? caption.text : null, captionLanguage: ok ? caption.language : null, captionError: ok ? null : caption.reason,
+    } });
+    if (!ok) return null;
+    text = caption.text;
+  }
+  return classifyTopics({ title: video.title, text, source: "CAPTION" });
+}
+
 async function tagBatch(videos: BackfillVideo[]) {
+  const fromCaption = new Map<string, TopicTags>();
+  for (const video of videos) {
+    if (!isGenericTitle(video.title)) continue;
+    try {
+      const tags = await captionTags(video);
+      if (tags) fromCaption.set(video.id, tags);
+    } catch (error) {
+      if (error instanceof OllamaUnavailableError) throw error;
+    }
+  }
+  const byThumbnail = videos.filter(video => !fromCaption.has(video.id));
   let results: Awaited<ReturnType<typeof classifyThumbnailBatch>>;
   try {
-    results = await classifyThumbnailBatch(videos);
+    results = byThumbnail.length ? await classifyThumbnailBatch(byThumbnail) : new Map();
   } catch (error) {
     if (error instanceof OllamaUnavailableError) throw error;
     results = new Map();
   }
+  for (const [id, tags] of fromCaption) results.set(id, tags);
   for (const video of videos) {
     const tags = results.get(video.id);
+    const source = fromCaption.has(video.id) ? "CAPTION" : "THUMBNAIL";
     if (!tags) {
       const reason = "AI không trả kết quả cho video này.";
       await prisma.channelVideo.update({ where: { id: video.id }, data: {
@@ -202,10 +256,11 @@ async function tagBatch(videos: BackfillVideo[]) {
       prisma.videoTopicTag.deleteMany({ where: { videoId: video.id } }),
       prisma.videoTopicTag.createMany({ data: rows, skipDuplicates: true }),
       prisma.channelVideo.update({ where: { id: video.id }, data: {
-        topicStatus: "DONE", topicSource: "THUMBNAIL", topicModel: TOPIC_MODEL, topicError: null, topicAnalyzedAt: new Date(),
+        topicStatus: "DONE", topicSource: source, topicModel: TOPIC_MODEL, topicError: null, topicAnalyzedAt: new Date(),
       } }),
     ]);
-    await log("INFO", rows.length ? "Đã gắn tag" : "Không tìm thấy tag phù hợp", video, labels);
+    const how = source === "CAPTION" ? " (tiêu đề chung chung, phân tích từ caption)" : "";
+    await log("INFO", (rows.length ? "Đã gắn tag" : "Không tìm thấy tag phù hợp") + how, video, labels);
   }
   return results.size;
 }
@@ -225,7 +280,7 @@ export async function runBackfillLoop(shouldStop: () => boolean) {
         await pause(30000);
         continue;
       }
-      const gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(settings.gridSize) ? settings.gridSize : 2;
+      const gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(settings.gridSize) ? settings.gridSize : 1;
       const videos = await nextBackfillVideos(settings.perChannel, gridSize);
       if (!videos.length) {
         if (state !== "finished") await log("INFO", `Đã gắn tag xong ${settings.perChannel} video nhiều view nhất của mọi kênh.`);

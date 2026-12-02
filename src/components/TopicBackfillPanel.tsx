@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FileText, Loader2, Play, Square, Tags } from "lucide-react";
 import SelectMenu from "@/components/SelectMenu";
-import { getTopicBackfillLogs, getTopicBackfillStatus, runTopicBackfillNow, updateTopicBackfill } from "@/app/actions/topicBackfillActions";
+import { getTopicBackfillLogs, getTopicBackfillStatus, runTopicBackfillNow, stopTopicBackfill, updateTopicBackfill } from "@/app/actions/topicBackfillActions";
 
 type Status = Awaited<ReturnType<typeof getTopicBackfillStatus>>;
 type LogRow = Awaited<ReturnType<typeof getTopicBackfillLogs>>[number];
@@ -11,7 +11,7 @@ type Settings = Parameters<typeof updateTopicBackfill>[0];
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => [String(hour), `${String(hour).padStart(2, "0")}:00`] as const);
 const PER_CHANNEL = [["20", "20 video"], ["50", "50 video"], ["100", "100 video"], ["200", "200 video"]] as const;
-const GRIDS = [["1", "1 ảnh"], ["2", "2 ảnh (khuyên dùng)"], ["4", "4 ảnh (nhanh hơn, kém chính xác)"]] as const;
+const GRIDS = [["1", "1 ảnh (chính xác nhất)"], ["2", "2 ảnh (nhanh hơn)"], ["4", "4 ảnh (nhanh nhất, kém chính xác)"]] as const;
 const fmt = (value: number) => value.toLocaleString("vi-VN");
 const vnTime = (iso: string, withDate = false) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
@@ -129,9 +129,9 @@ export default function TopicBackfillPanel() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-            {forced ? (
-              <button type="button" disabled={saving} onClick={() => run(() => runTopicBackfillNow(0))} className="inline-flex h-10 items-center gap-2 rounded-xl bg-slate-900 px-4 text-sm font-semibold text-white hover:bg-slate-700 disabled:opacity-50">
-                <Square size={14} /> Dừng chạy thử
+            {status.active ? (
+              <button type="button" disabled={saving} onClick={() => run(stopTopicBackfill)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+                <Square size={14} /> Dừng tiến trình
               </button>
             ) : (
               <button type="button" disabled={saving || status.remaining === 0} onClick={() => run(() => runTopicBackfillNow(30))} className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">

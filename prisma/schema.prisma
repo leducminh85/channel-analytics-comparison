@@ -304,7 +304,7 @@ model TopicBackfill {
   startHour   Int       @default(0)
   endHour     Int       @default(5)
   perChannel  Int       @default(50)
-  gridSize    Int       @default(2)
+  gridSize    Int       @default(1)
   forceUntil  DateTime? // "run now" outside the window, until this time
   lastBatchAt DateTime?
   lastError   String?
