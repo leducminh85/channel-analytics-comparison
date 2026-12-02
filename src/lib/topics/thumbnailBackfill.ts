@@ -51,7 +51,7 @@ export function backfillActive(settings: { enabled: boolean; startHour: number; 
 }
 
 /** The top `perChannel` long videos of every channel by views; rank 1 of every channel first. */
-function rankedVideosSql(perChannel: number) {
+export async function nextBackfillVideos(perChannel: number, take: number, exclude: string[] = []): Promise<BackfillVideo[]> {
   return prisma.$queryRaw<BackfillVideo[]>`
     SELECT r.id, r.title, c.title AS channel FROM (
       SELECT v.id, v.title, v."channelId", v."topicStatus", v."topicAttempts", v."topicAnalyzedAt",
@@ -60,12 +60,9 @@ function rankedVideosSql(perChannel: number) {
     ) r JOIN "channels" c ON c.id = r."channelId"
     WHERE r.rk <= ${perChannel} AND r."topicAnalyzedAt" IS NULL
       AND (r."topicStatus" = 'PENDING' OR (r."topicStatus" = 'ERROR' AND r."topicAttempts" < ${MAX_ATTEMPTS}))
+      AND NOT (r.id = ANY(${exclude}))
     ORDER BY r.rk, r."channelId"
-    LIMIT 4`;
-}
-
-export async function nextBackfillVideos(perChannel: number, take: number): Promise<BackfillVideo[]> {
-  return (await rankedVideosSql(perChannel)).slice(0, take);
+    LIMIT ${take}`;
 }
 
 export async function backfillProgress(perChannel: number) {
@@ -82,30 +79,34 @@ export async function backfillProgress(perChannel: number) {
   return { target: Number(row.target), done: Number(row.done), failed: Number(row.failed), channels: Number(row.channels) };
 }
 
-async function thumbnailTile(videoId: string, number: number) {
-  const label = Buffer.from(`<svg width="${TILE_W}" height="${TILE_H}"><rect width="44" height="34" fill="#000"/><text x="8" y="26" font-size="26" font-family="Arial" font-weight="bold" fill="#ff0">${number}</text></svg>`);
-  let image: Buffer;
+/** The video's thumbnail at tile size; a grey tile when it cannot be downloaded (the title still counts). */
+export async function loadThumbnail(videoId: string) {
   try {
     const response = await fetch(`https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`, { signal: AbortSignal.timeout(15000) });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    image = await sharp(Buffer.from(await response.arrayBuffer())).resize(TILE_W, TILE_H).toBuffer();
+    return await sharp(Buffer.from(await response.arrayBuffer())).resize(TILE_W, TILE_H).png().toBuffer();
   } catch {
-    // A missing thumbnail still gets a numbered tile so the title alone can be tagged.
-    image = await sharp({ create: { width: TILE_W, height: TILE_H, channels: 3, background: "#444" } }).png().toBuffer();
+    return sharp({ create: { width: TILE_W, height: TILE_H, channels: 3, background: "#444" } }).png().toBuffer();
   }
+}
+
+function numberedTile(image: Buffer, number: number) {
+  const label = Buffer.from(`<svg width="${TILE_W}" height="${TILE_H}"><rect width="44" height="34" fill="#000"/><text x="8" y="26" font-size="26" font-family="Arial" font-weight="bold" fill="#ff0">${number}</text></svg>`);
   return sharp(image).composite([{ input: label, top: 0, left: 0 }]).png().toBuffer();
 }
 
 /** Numbered thumbnails side by side (2 → 2×1, 4 → 2×2), one image for one AI call. */
-export async function buildThumbnailGrid(videos: BackfillVideo[]) {
+export async function buildThumbnailGrid(videos: BackfillVideo[], images?: Buffer[]) {
   const cols = Math.min(3, Math.ceil(Math.sqrt(videos.length)));
   const rows = Math.ceil(videos.length / cols);
   const tiles = await Promise.all(videos.map(async (video, index) => ({
-    input: await thumbnailTile(video.id, index + 1), left: (index % cols) * TILE_W, top: Math.floor(index / cols) * TILE_H,
+    input: await numberedTile(images?.[index] ?? await loadThumbnail(video.id), index + 1),
+    left: (index % cols) * TILE_W, top: Math.floor(index / cols) * TILE_H,
   })));
   return sharp({ create: { width: cols * TILE_W, height: rows * TILE_H, channels: 3, background: "#000" } })
     .composite(tiles).jpeg({ quality: 85 }).toBuffer();
 }
+
 
 export function buildThumbnailPrompt(videos: BackfillVideo[]) {
   const where = videos.length === 1
@@ -156,8 +157,8 @@ function batchSchema(count: number) {
 }
 
 /** One AI call for the whole batch; returns tags per video id (missing entries are left out). */
-export async function classifyThumbnailBatch(videos: BackfillVideo[]) {
-  const grid = await buildThumbnailGrid(videos);
+export async function classifyThumbnailBatch(videos: BackfillVideo[], images?: Buffer[]) {
+  const grid = await buildThumbnailGrid(videos, images);
   let response: Response;
   try {
     response = await fetch(`${OLLAMA_URL}/api/chat`, {
@@ -193,116 +194,246 @@ const CAPTION_COOLDOWN_KEY = "youtube-captions";
 const CAPTION_COOLDOWN_MS = 30 * 60000;
 const CAPTION_DELAY_MS = [5000, 10000];
 
-/** Tags from the caption (stored or downloaded now); null when there is none to use. */
-async function captionTags(video: BackfillVideo): Promise<TopicTags | null> {
+/** The caption to tag from (stored, or downloaded now); null when there is none to use. */
+async function captionText(video: BackfillVideo): Promise<string | null> {
   const row = await prisma.channelVideo.findUnique({ where: { id: video.id }, select: { caption: true, captionStatus: true } });
-  let text = row?.captionStatus === "OK" ? row.caption : null;
-  if (!text) {
-    if (row && row.captionStatus !== "PENDING") return null;
-    const cooldown = await prisma.apiCooldown.findUnique({ where: { key: CAPTION_COOLDOWN_KEY } });
-    if (cooldown && cooldown.until > new Date()) return null;
-    await pause(CAPTION_DELAY_MS[0] + Math.random() * (CAPTION_DELAY_MS[1] - CAPTION_DELAY_MS[0]));
-    const caption = await fetchCaption(video.id).catch(error => ({ status: "UNAVAILABLE" as const, reason: (error as Error).message }));
-    if (caption.status === "BLOCKED") {
-      const until = new Date(Date.now() + CAPTION_COOLDOWN_MS);
-      await prisma.apiCooldown.upsert({ where: { key: CAPTION_COOLDOWN_KEY }, create: { key: CAPTION_COOLDOWN_KEY, until }, update: { until } });
-      await log("ERROR", "YouTube tạm chặn tải caption, 30 phút tới dùng thumbnail cho cả tiêu đề chung chung.", video);
-      return null;
-    }
-    const ok = caption.status === "OK";
-    await prisma.channelVideo.update({ where: { id: video.id }, data: {
-      hasCaption: ok, captionCheckedAt: new Date(), captionStatus: caption.status,
-      caption: ok ? caption.text : null, captionLanguage: ok ? caption.language : null, captionError: ok ? null : caption.reason,
-    } });
-    if (!ok) return null;
-    text = caption.text;
+  if (row?.captionStatus === "OK" && row.caption) return row.caption;
+  if (row && row.captionStatus !== "PENDING") return null;
+  if (await captionsBlocked()) return null;
+  await pause(CAPTION_DELAY_MS[0] + Math.random() * (CAPTION_DELAY_MS[1] - CAPTION_DELAY_MS[0]));
+  const caption = await fetchCaption(video.id).catch(error => ({ status: "UNAVAILABLE" as const, reason: (error as Error).message }));
+  if (caption.status === "BLOCKED") {
+    const until = new Date(Date.now() + CAPTION_COOLDOWN_MS);
+    await prisma.apiCooldown.upsert({ where: { key: CAPTION_COOLDOWN_KEY }, create: { key: CAPTION_COOLDOWN_KEY, until }, update: { until } });
+    await log("ERROR", "YouTube tạm chặn tải caption, 30 phút tới dùng thumbnail cho cả tiêu đề chung chung.", video);
+    return null;
   }
-  return classifyTopics({ title: video.title, text, source: "CAPTION" });
+  const ok = caption.status === "OK";
+  await prisma.channelVideo.update({ where: { id: video.id }, data: {
+    hasCaption: ok, captionCheckedAt: new Date(), captionStatus: caption.status,
+    caption: ok ? caption.text : null, captionLanguage: ok ? caption.language : null, captionError: ok ? null : caption.reason,
+  } });
+  return ok ? caption.text : null;
 }
 
-async function tagBatch(videos: BackfillVideo[]) {
-  const fromCaption = new Map<string, TopicTags>();
-  for (const video of videos) {
-    if (!isGenericTitle(video.title)) continue;
-    try {
-      const tags = await captionTags(video);
-      if (tags) fromCaption.set(video.id, tags);
-    } catch (error) {
+async function captionsBlocked() {
+  const cooldown = await prisma.apiCooldown.findUnique({ where: { key: CAPTION_COOLDOWN_KEY } });
+  return Boolean(cooldown && cooldown.until > new Date());
+}
+
+async function saveTags(video: BackfillVideo, tags: TopicTags | undefined, source: "CAPTION" | "THUMBNAIL") {
+  if (!tags) {
+    const reason = "AI không trả kết quả cho video này.";
+    await prisma.channelVideo.update({ where: { id: video.id }, data: { topicStatus: "ERROR", topicAttempts: { increment: 1 }, topicError: reason } });
+    await log("ERROR", reason, video);
+    return false;
+  }
+  const rows = Object.entries(tags).flatMap(([category, list]) => list.map(tag => ({ videoId: video.id, category, tag })));
+  await prisma.$transaction([
+    prisma.videoTopicTag.deleteMany({ where: { videoId: video.id } }),
+    prisma.videoTopicTag.createMany({ data: rows, skipDuplicates: true }),
+    prisma.channelVideo.update({ where: { id: video.id }, data: {
+      topicStatus: "DONE", topicSource: source, topicModel: TOPIC_MODEL, topicError: null, topicAnalyzedAt: new Date(),
+    } }),
+  ]);
+  const how = source === "CAPTION" ? " (tiêu đề chung chung, phân tích từ caption)" : "";
+  await log("INFO", (rows.length ? "Đã gắn tag" : "Không tìm thấy tag phù hợp") + how, video, rows.map(row => topicTagLabel(row.tag)).join(", "));
+  return true;
+}
+
+// A video ready for the AI: its thumbnail already downloaded, or its caption.
+type Job = { video: BackfillVideo; image?: Buffer; caption?: string };
+
+// Two AI calls are always in flight so the GPU never waits between videos: while one is answered,
+// the next is already queued in Ollama. Picking videos, downloading thumbnails and (paced) caption
+// downloads happen in the background, never between two AI calls.
+const AI_WORKERS = Math.min(4, Math.max(1, Number(process.env.TOPIC_BACKFILL_WORKERS) || 2));
+const READY_TARGET = 8;
+const MAX_CAPTION_QUEUE = 20;
+
+class BackfillPipeline {
+  private ready: Job[] = [];
+  private captionQueue: BackfillVideo[] = [];
+  private claimed = new Set<string>();
+  private filling: Promise<void> | null = null;
+  private captionLane: Promise<void> | null = null;
+  private generation = 0;
+  exhausted = false;
+
+  get idle() {
+    return !this.ready.length && !this.captionQueue.length && !this.claimed.size && !this.filling && !this.captionLane;
+  }
+
+  /** Drops everything prepared (the run was paused); nothing was written for those videos. */
+  reset() {
+    this.generation++;
+    this.ready = [];
+    this.captionQueue = [];
+    this.claimed.clear();
+    this.exhausted = false;
+  }
+
+  /** Tops up the ready queue in the background; resolves when this top-up is done. */
+  fill(perChannel: number) {
+    if (this.ready.length >= READY_TARGET || this.filling) return this.filling ?? Promise.resolve();
+    const generation = this.generation;
+    this.filling = (async () => {
+      const videos = await nextBackfillVideos(perChannel, READY_TARGET, [...this.claimed]);
+      if (generation !== this.generation) return;
+      this.exhausted = !videos.length;
+      const blocked = videos.some(video => isGenericTitle(video.title)) && await captionsBlocked();
+      const byThumbnail: BackfillVideo[] = [];
+      for (const video of videos) {
+        this.claimed.add(video.id);
+        if (!blocked && isGenericTitle(video.title) && this.captionQueue.length < MAX_CAPTION_QUEUE) this.captionQueue.push(video);
+        else byThumbnail.push(video);
+      }
+      const images = await Promise.all(byThumbnail.map(video => loadThumbnail(video.id)));
+      if (generation !== this.generation) return;
+      byThumbnail.forEach((video, index) => this.ready.push({ video, image: images[index] }));
+      this.runCaptionLane();
+    })().finally(() => { this.filling = null; });
+    return this.filling;
+  }
+
+  /** Caption downloads one at a time with the usual pause between them, beside the AI calls. */
+  private runCaptionLane() {
+    if (this.captionLane || !this.captionQueue.length) return;
+    const generation = this.generation;
+    this.captionLane = (async () => {
+      while (this.captionQueue.length && generation === this.generation) {
+        const video = this.captionQueue.shift()!;
+        const caption = await captionText(video).catch(() => null);
+        if (generation !== this.generation) return;
+        this.ready.push(caption ? { video, caption } : { video, image: await loadThumbnail(video.id) });
+      }
+    })().finally(() => { this.captionLane = null; });
+  }
+
+  /** The next AI call's videos: one caption, or up to `gridSize` thumbnails. */
+  take(gridSize: number): Job[] {
+    const first = this.ready.shift();
+    if (!first || first.caption !== undefined || gridSize === 1) return first ? [first] : [];
+    const batch = [first];
+    for (let index = 0; index < this.ready.length && batch.length < gridSize;) {
+      if (this.ready[index].caption === undefined) batch.push(...this.ready.splice(index, 1));
+      else index++;
+    }
+    return batch;
+  }
+
+  done(jobs: Job[]) {
+    for (const job of jobs) this.claimed.delete(job.video.id);
+  }
+
+  /** Waits until a job is ready, the list ran out, or a short while passed. */
+  async waitForWork(perChannel: number) {
+    const started = Date.now();
+    while (!this.ready.length && Date.now() - started < 2000) {
+      await this.fill(perChannel);
+      if (this.ready.length || (this.exhausted && !this.captionLane && !this.captionQueue.length)) return;
+      await pause(100);
+    }
+  }
+
+  hasWork() {
+    return this.ready.length > 0;
+  }
+}
+
+async function runJobs(jobs: Job[]) {
+  if (jobs[0].caption !== undefined) {
+    const [job] = jobs;
+    const tags = await classifyTopics({ title: job.video.title, text: job.caption!, source: "CAPTION" }).catch(error => {
       if (error instanceof OllamaUnavailableError) throw error;
-    }
+      return undefined;
+    });
+    return Number(await saveTags(job.video, tags, "CAPTION"));
   }
-  const byThumbnail = videos.filter(video => !fromCaption.has(video.id));
-  let results: Awaited<ReturnType<typeof classifyThumbnailBatch>>;
-  try {
-    results = byThumbnail.length ? await classifyThumbnailBatch(byThumbnail) : new Map();
-  } catch (error) {
+  const videos = jobs.map(job => job.video);
+  const results = await classifyThumbnailBatch(videos, jobs.map(job => job.image!)).catch(error => {
     if (error instanceof OllamaUnavailableError) throw error;
-    results = new Map();
-  }
-  for (const [id, tags] of fromCaption) results.set(id, tags);
-  for (const video of videos) {
-    const tags = results.get(video.id);
-    const source = fromCaption.has(video.id) ? "CAPTION" : "THUMBNAIL";
-    if (!tags) {
-      const reason = "AI không trả kết quả cho video này.";
-      await prisma.channelVideo.update({ where: { id: video.id }, data: {
-        topicStatus: "ERROR", topicAttempts: { increment: 1 }, topicError: reason,
-      } });
-      await log("ERROR", reason, video);
-      continue;
-    }
-    const rows = Object.entries(tags).flatMap(([category, list]) => list.map(tag => ({ videoId: video.id, category, tag })));
-    const labels = rows.map(row => topicTagLabel(row.tag)).join(", ");
-    await prisma.$transaction([
-      prisma.videoTopicTag.deleteMany({ where: { videoId: video.id } }),
-      prisma.videoTopicTag.createMany({ data: rows, skipDuplicates: true }),
-      prisma.channelVideo.update({ where: { id: video.id }, data: {
-        topicStatus: "DONE", topicSource: source, topicModel: TOPIC_MODEL, topicError: null, topicAnalyzedAt: new Date(),
-      } }),
-    ]);
-    const how = source === "CAPTION" ? " (tiêu đề chung chung, phân tích từ caption)" : "";
-    await log("INFO", (rows.length ? "Đã gắn tag" : "Không tìm thấy tag phù hợp") + how, video, labels);
-  }
-  return results.size;
+    return new Map<string, TopicTags>();
+  });
+  let tagged = 0;
+  for (const video of videos) tagged += Number(await saveTags(video, results.get(video.id), "THUMBNAIL"));
+  return tagged;
 }
 
 export async function runBackfillLoop(shouldStop: () => boolean) {
   if (process.env.TOPIC_ANALYSIS_ENABLED === "false") return;
-  console.info("[Topics] Thumbnail backfill loop started");
+  console.info(`[Topics] Thumbnail backfill loop started (${AI_WORKERS} AI calls in flight)`);
+  const pipeline = new BackfillPipeline();
   // Logged state changes only, so the log reads "started / stopped / finished" instead of one line per poll.
   let state: "idle" | "running" | "finished" = "idle";
+  let settings = await getBackfillSettings().catch(() => null);
+  let checkedAt = 0;
   let batches = 0;
-  while (!shouldStop()) {
-    try {
-      const settings = await getBackfillSettings();
-      if (!backfillActive(settings)) {
-        if (state === "running") await log("INFO", "Tạm dừng: ngoài khung giờ chạy hoặc đã tắt.");
-        state = "idle";
-        await pause(30000);
-        continue;
-      }
+  let ollamaDownUntil = 0;
+
+  // Settings are re-read every few seconds, not before every AI call.
+  async function current() {
+    if (!settings || Date.now() - checkedAt > 5000) {
+      settings = await getBackfillSettings();
+      checkedAt = Date.now();
       await refreshTagOverrides();
-      const gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(settings.gridSize) ? settings.gridSize : 1;
-      const videos = await nextBackfillVideos(settings.perChannel, gridSize);
-      if (!videos.length) {
-        if (state !== "finished") await log("INFO", `Đã gắn tag xong ${settings.perChannel} video nhiều view nhất của mọi kênh.`);
-        state = "finished";
-        await pause(60000);
-        continue;
+    }
+    return settings;
+  }
+
+  async function worker() {
+    while (!shouldStop()) {
+      try {
+        const config = await current();
+        if (!backfillActive(config) || Date.now() < ollamaDownUntil) {
+          if (state === "running" && !backfillActive(config)) {
+            state = "idle";
+            pipeline.reset();
+            await log("INFO", "Tạm dừng: ngoài khung giờ chạy hoặc đã tắt.");
+          }
+          await pause(backfillActive(config) ? 5000 : 15000);
+          continue;
+        }
+        const gridSize = (BACKFILL_GRID_SIZES as readonly number[]).includes(config.gridSize) ? config.gridSize : 1;
+        void pipeline.fill(config.perChannel);
+        if (!pipeline.hasWork()) await pipeline.waitForWork(config.perChannel);
+        const jobs = pipeline.take(gridSize);
+        if (!jobs.length) {
+          if (pipeline.exhausted && pipeline.idle) {
+            if (state !== "finished") await log("INFO", `Đã gắn tag xong ${config.perChannel} video nhiều view nhất của mọi kênh.`);
+            state = "finished";
+            await pause(60000);
+            pipeline.exhausted = false;
+          }
+          continue;
+        }
+        if (state !== "running") {
+          state = "running";
+          await log("INFO", `Bắt đầu chạy: ${config.perChannel} video/kênh, ${gridSize} ảnh mỗi lần gọi AI, ${AI_WORKERS} lượt gọi AI song song.`);
+        }
+        try {
+          const tagged = await runJobs(jobs);
+          await prisma.topicBackfill.update({ where: { id: BACKFILL_ID }, data: { lastBatchAt: new Date(), lastError: null, processed: { increment: tagged } } });
+        } finally {
+          pipeline.done(jobs);
+        }
+        if (++batches % 200 === 0) {
+          await prisma.$executeRaw`DELETE FROM "topic_backfill_logs" WHERE id <= (SELECT max(id) FROM "topic_backfill_logs") - ${LOG_KEEP}`;
+        }
+      } catch (error) {
+        const message = (error as Error).message.slice(0, 300);
+        console.warn("[Topics] Backfill batch failed:", message);
+        const ollamaDown = error instanceof OllamaUnavailableError;
+        // One line and one 2-minute wait for all workers when Ollama is down.
+        if (!ollamaDown || Date.now() >= ollamaDownUntil) {
+          if (ollamaDown) ollamaDownUntil = Date.now() + 120000;
+          await log("ERROR", ollamaDown ? `${message} Thử lại sau 2 phút.` : message);
+          await prisma.topicBackfill.updateMany({ where: { id: BACKFILL_ID }, data: { lastError: message, lastBatchAt: new Date() } }).catch(() => {});
+        }
+        await pause(ollamaDown ? 5000 : 15000);
       }
-      if (state !== "running") await log("INFO", `Bắt đầu chạy: ${settings.perChannel} video/kênh, ${gridSize} ảnh mỗi lần gọi AI.`);
-      state = "running";
-      const tagged = await tagBatch(videos);
-      await prisma.topicBackfill.update({ where: { id: BACKFILL_ID }, data: { lastBatchAt: new Date(), lastError: null, processed: { increment: tagged } } });
-      if (++batches % 100 === 0) {
-        await prisma.$executeRaw`DELETE FROM "topic_backfill_logs" WHERE id <= (SELECT max(id) FROM "topic_backfill_logs") - ${LOG_KEEP}`;
-      }
-    } catch (error) {
-      const message = (error as Error).message.slice(0, 300);
-      console.warn("[Topics] Backfill batch failed:", message);
-      await log("ERROR", error instanceof OllamaUnavailableError ? `${message} Thử lại sau 2 phút.` : message);
-      await prisma.topicBackfill.updateMany({ where: { id: BACKFILL_ID }, data: { lastError: message, lastBatchAt: new Date() } }).catch(() => {});
-      await pause(error instanceof OllamaUnavailableError ? 120000 : 15000);
     }
   }
+
+  await Promise.all(Array.from({ length: AI_WORKERS }, worker));
 }
