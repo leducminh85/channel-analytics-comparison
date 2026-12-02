@@ -8,12 +8,13 @@ import {
 import ConfirmModal from "@/components/ConfirmModal";
 import SelectMenu from "@/components/SelectMenu";
 import {
-  deleteTopicTag, getChannelTagCoverage, getChannelTagVideos, getTagLibrary, mergeTopicTag, renameTopicTag, restoreTopicTag,
+  deleteTopicTag, getChannelTagCoverage, getChannelTagVideos, getTagLibrary, getTopicTagVideos, mergeTopicTag, renameTopicTag, restoreTopicTag,
   type ChannelTagCoverage, type ChannelTagVideoFilter, type TagLibraryEntry,
 } from "@/app/actions/topicTagAdminActions";
 
 type Library = Awaited<ReturnType<typeof getTagLibrary>>;
 type ChannelVideos = Awaited<ReturnType<typeof getChannelTagVideos>>["videos"];
+type TagVideos = Awaited<ReturnType<typeof getTopicTagVideos>>["videos"];
 
 const numberFormat = new Intl.NumberFormat("vi-VN");
 const compact = new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 });
@@ -51,7 +52,9 @@ export default function TopicTagManager() {
           </button>
         ))}
       </div>
-      {tab === "library" ? <TagLibrary /> : <ChannelCoverage />}
+      {/* Both tabs stay mounted: switching back shows the loaded data instead of reloading it. */}
+      <div hidden={tab !== "library"}><TagLibrary /></div>
+      <div hidden={tab !== "channels"}><ChannelCoverage /></div>
     </div>
   );
 }
@@ -68,6 +71,7 @@ function TagLibrary() {
   const [toDelete, setToDelete] = useState<TagLibraryEntry | null>(null);
   const [toMerge, setToMerge] = useState<{ entry: TagLibraryEntry; category: string } | null>(null);
   const [notice, setNotice] = useState("");
+  const [viewing, setViewing] = useState<{ entry: TagLibraryEntry; category: string } | null>(null);
 
   useEffect(() => {
     getTagLibrary().then(setLibrary).catch(err => setError((err as Error).message));
@@ -107,7 +111,7 @@ function TagLibrary() {
   if (!library) {
     return error
       ? <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
-      : <div className="flex items-center gap-2 py-10 text-sm text-[#667085]"><Loader2 className="h-4 w-4 animate-spin" />Đang tải kho tag…</div>;
+      : <LibrarySkeleton />;
   }
 
   const totalTags = library.reduce((sum, category) => sum + category.tags.filter(tag => !tag.deleted).length, 0);
@@ -169,12 +173,18 @@ function TagLibrary() {
                       </form>
                     ) : (
                       <div className="flex items-center gap-3">
-                        <div className="min-w-0 flex-1" title={entry.hint}>
-                          <p className="truncate text-sm font-semibold text-[#20263A]">{entry.label}</p>
-                          <p className="truncate text-xs text-[#98A2B3]">
+                        <button
+                          type="button"
+                          onClick={() => setViewing({ entry, category: category.key })}
+                          title={`${entry.hint}
+Bấm để xem các video có tag này`}
+                          className="min-w-0 flex-1 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[#7357FF]/30"
+                        >
+                          <span className="block truncate text-sm font-semibold text-[#20263A] group-hover:text-[#7357FF]">{entry.label}</span>
+                          <span className="block truncate text-xs text-[#98A2B3]">
                             {entry.renamed ? `Tên gốc: ${entry.defaultLabel}` : entry.tag}
-                          </p>
-                        </div>
+                          </span>
+                        </button>
                         <span className="shrink-0 rounded-full bg-[#F1F4FF] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#475467]" title={`${numberFormat.format(entry.videos)} video`}>
                           {compact.format(entry.videos)}
                         </span>
@@ -194,6 +204,8 @@ function TagLibrary() {
           );
         })}
       </div>
+
+      {viewing && <TagVideosPanel entry={viewing.entry} category={viewing.category} onClose={() => setViewing(null)} />}
 
       <ConfirmModal
         isOpen={Boolean(toDelete)}
@@ -366,7 +378,7 @@ function ChannelCoverage() {
   if (!data) {
     return error
       ? <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>
-      : <div className="flex items-center gap-2 py-10 text-sm text-[#667085]"><Loader2 className="h-4 w-4 animate-spin" />Đang tải thống kê kênh…</div>;
+      : <CoverageSkeleton />;
   }
 
   const sum = (key: "total" | "tagged" | "untagged" | "target" | "targetDone") => data.channels.reduce((total, channel) => total + channel[key], 0);
@@ -499,13 +511,13 @@ function Progress({ done, total }: { done: number; total: number }) {
   );
 }
 
-function ChannelAvatar({ channel }: { channel: { title: string; logo_url: string | null } }) {
+function ChannelAvatar({ channel, size = "md" }: { channel: { title: string; logo_url: string | null }; size?: "sm" | "md" }) {
   const [failed, setFailed] = useState(false);
   return (
-    <span className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full bg-[#F1F4FF]">
+    <span className={`relative shrink-0 overflow-hidden rounded-full bg-[#F1F4FF] ${size === "sm" ? "h-4 w-4" : "h-7 w-7"}`}>
       {channel.logo_url && !failed
-        ? <Image src={channel.logo_url} alt="" fill sizes="28px" className="object-cover" onError={() => setFailed(true)} />
-        : <span className="flex h-full w-full items-center justify-center text-xs font-bold text-[#7357FF]">{channel.title.charAt(0).toUpperCase()}</span>}
+        ? <Image src={channel.logo_url} alt="" fill sizes={size === "sm" ? "16px" : "28px"} className="object-cover" onError={() => setFailed(true)} />
+        : <span className={`flex h-full w-full items-center justify-center font-bold text-[#7357FF] ${size === "sm" ? "text-[9px]" : "text-xs"}`}>{channel.title.charAt(0).toUpperCase()}</span>}
     </span>
   );
 }
@@ -588,14 +600,200 @@ function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage
             </li>
           );
         })}
+        {loading && <VideoRowsSkeleton rows={videos.length ? 3 : 6} />}
         {!loading && !videos.length && <li className="px-3 py-8 text-center text-sm text-[#98A2B3]">Không có video.</li>}
       </ul>
-      {loading && <div className="flex items-center gap-2 text-sm text-[#667085]"><Loader2 className="h-4 w-4 animate-spin" />Đang tải…</div>}
       {!loading && hasMore && (
         <button type="button" onClick={() => { setLoading(true); load(filter, page + 1); }} className="rounded-xl border border-[#E5EAF4] bg-white px-4 py-2 text-sm font-semibold text-[#20263A] hover:bg-[#F7F9FF]">
           Xem thêm
         </button>
       )}
     </div>
+  );
+}
+
+/* --------------------------- Video của một tag --------------------------- */
+
+function TagVideosPanel({ entry, category, onClose }: { entry: TagLibraryEntry; category: string; onClose: () => void }) {
+  const [videos, setVideos] = useState<TagVideos>([]);
+  const [total, setTotal] = useState<number | null>(null);
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const style = CATEGORY_STYLE[category] ?? CATEGORY_STYLE.OTHER;
+
+  // Callers set `loading` first; the effect below only sets state once the request settles.
+  const load = useCallback((nextPage: number) => {
+    getTopicTagVideos({ tag: entry.tag, page: nextPage })
+      .then(result => {
+        setError("");
+        setVideos(current => nextPage ? [...current, ...result.videos] : result.videos);
+        setTotal(result.total);
+        setHasMore(result.hasMore);
+        setPage(nextPage);
+      })
+      .catch(err => setError((err as Error).message))
+      .finally(() => setLoading(false));
+  }, [entry.tag]);
+
+  useEffect(() => { load(0); }, [load]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-labelledby="tag-videos-title">
+      <div className="absolute inset-0 bg-slate-900/30 backdrop-blur-[2px]" onClick={onClose} />
+      <aside className="relative flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
+        <header className="flex items-start gap-3 border-b border-[#E5EAF4] px-5 py-4">
+          <span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${style.dot}`} aria-hidden="true" />
+          <div className="min-w-0 flex-1">
+            <h2 id="tag-videos-title" className="truncate text-base font-bold text-[#20263A]">{entry.label}</h2>
+            <p className="mt-0.5 text-sm text-[#667085]">
+              {total === null ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#EEF1F7] align-middle" /> : `${numberFormat.format(total)} video · xếp theo lượt xem`}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F1F4FF]"><X className="h-5 w-5" /></button>
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {error && <p className="m-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
+          <ul className="divide-y divide-[#F0F2F7]">
+            {videos.map((video, index) => (
+              <li key={video.id} className="flex items-start gap-3 px-5 py-3">
+                <span className="w-6 shrink-0 pt-1 text-right text-xs tabular-nums text-[#98A2B3]">{index + 1}</span>
+                <a href={`https://www.youtube.com/watch?v=${video.id}`} target="_blank" rel="noreferrer" className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-lg bg-[#F1F4FF]">
+                  {video.thumbnail ? <Image src={video.thumbnail} alt="" fill sizes="96px" className="object-cover" /> : <Film className="absolute inset-0 m-auto h-5 w-5 text-slate-300" />}
+                </a>
+                <div className="min-w-0 flex-1">
+                  <a href={`https://www.youtube.com/watch?v=${video.id}`} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm font-medium text-[#20263A] hover:text-[#7357FF]">{video.title}</a>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[#667085]">
+                    <ChannelAvatar channel={video.channel} size="sm" />
+                    <span className="truncate">{video.channel.title}</span>
+                    <span aria-hidden="true">·</span>
+                    <span className="shrink-0 tabular-nums">{compact.format(Number(video.viewCount))} view</span>
+                  </p>
+                  <div className="mt-1.5 flex flex-wrap gap-1">
+                    {video.waiting && <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700" title="Tag cũ, video sẽ được gắn lại trong đợt chạy đêm">Chờ gắn lại</span>}
+                    {video.tags.map(tag => (
+                      <span
+                        key={tag.tag}
+                        className={`rounded-full px-2 py-0.5 text-[11px] ring-1 ${(CATEGORY_STYLE[tag.category] ?? CATEGORY_STYLE.OTHER).chip} ${tag.tag === entry.tag ? "font-bold" : "font-medium opacity-80"}`}
+                      >
+                        {tag.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </li>
+            ))}
+            {loading && <VideoRowsSkeleton rows={videos.length ? 3 : 8} padded />}
+            {!loading && !videos.length && !error && <li className="px-5 py-12 text-center text-sm text-[#98A2B3]">Chưa có video nào mang tag này.</li>}
+          </ul>
+          {!loading && hasMore && (
+            <div className="px-5 py-4">
+              <button type="button" onClick={() => { setLoading(true); load(page + 1); }} className="w-full rounded-xl border border-[#E5EAF4] bg-white px-4 py-2 text-sm font-semibold text-[#20263A] hover:bg-[#F7F9FF]">
+                Xem thêm
+              </button>
+            </div>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}
+
+/* -------------------------------- Skeletons -------------------------------- */
+
+function Bone({ className }: { className: string }) {
+  return <span className={`block animate-pulse rounded-md bg-[#EEF1F7] ${className}`} aria-hidden="true" />;
+}
+
+function LibrarySkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Đang tải kho tag">
+      <div className="flex items-center gap-3">
+        <Bone className="h-10 w-full sm:max-w-sm rounded-xl" />
+        <Bone className="h-4 w-28" />
+      </div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {[0, 1, 2].map(column => (
+          <div key={column} className="overflow-hidden rounded-2xl border border-[#E5EAF4] bg-white">
+            <div className="flex items-center justify-between border-b border-[#E5EAF4] px-4 py-3">
+              <Bone className="h-4 w-24" />
+              <Bone className="h-3 w-10" />
+            </div>
+            <div className="divide-y divide-[#F0F2F7]">
+              {Array.from({ length: 9 }, (_, row) => (
+                <div key={row} className="flex items-center gap-3 px-4 py-2.5">
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <Bone className={`h-3.5 ${["w-3/4", "w-1/2", "w-2/3"][row % 3]}`} />
+                    <Bone className="h-2.5 w-1/3" />
+                  </div>
+                  <Bone className="h-5 w-9 rounded-full" />
+                </div>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CoverageSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-label="Đang tải thống kê kênh">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {[0, 1, 2, 3].map(card => (
+          <div key={card} className="space-y-2 rounded-2xl border border-[#E5EAF4] bg-white px-4 py-3">
+            <Bone className="h-3 w-28" />
+            <Bone className="h-6 w-20" />
+          </div>
+        ))}
+      </div>
+      <div className="overflow-hidden rounded-2xl border border-[#E5EAF4] bg-white">
+        <div className="flex items-center gap-3 border-b border-[#E5EAF4] px-4 py-3">
+          <Bone className="h-9 w-full sm:max-w-xs rounded-xl" />
+          <Bone className="h-9 w-44 rounded-xl" />
+        </div>
+        <div className="divide-y divide-[#F0F2F7]">
+          {Array.from({ length: 10 }, (_, row) => (
+            <div key={row} className="flex items-center gap-4 px-4 py-3">
+              <Bone className="h-7 w-7 shrink-0 rounded-full" />
+              <Bone className={`h-3.5 ${["w-40", "w-32", "w-48"][row % 3]}`} />
+              <Bone className="ml-auto h-1.5 w-28 rounded-full" />
+              <Bone className="h-3.5 w-10" />
+              <Bone className="h-3.5 w-10" />
+              <Bone className="hidden h-3.5 w-16 sm:block" />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function VideoRowsSkeleton({ rows, padded }: { rows: number; padded?: boolean }) {
+  return (
+    <>
+      {Array.from({ length: rows }, (_, row) => (
+        <li key={`skeleton-${row}`} className={`flex items-start gap-3 py-2.5 ${padded ? "px-5" : "px-3"}`} aria-hidden="true">
+          <Bone className="mt-1 h-3 w-6 shrink-0" />
+          <Bone className="h-[54px] w-24 shrink-0 rounded-lg" />
+          <div className="min-w-0 flex-1 space-y-2 pt-0.5">
+            <Bone className={`h-3.5 ${["w-11/12", "w-4/5", "w-3/4"][row % 3]}`} />
+            <Bone className="h-3 w-1/3" />
+            <div className="flex gap-1.5">
+              <Bone className="h-4 w-16 rounded-full" />
+              <Bone className="h-4 w-20 rounded-full" />
+            </div>
+          </div>
+        </li>
+      ))}
+    </>
   );
 }

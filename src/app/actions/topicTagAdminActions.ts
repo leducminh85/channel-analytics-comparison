@@ -186,3 +186,47 @@ export async function getChannelTagVideos(input: { channelId: string; filter?: C
     })),
   };
 }
+
+const TAG_PAGE_SIZE = 30;
+
+/** Every video holding a tag, most viewed first, with its channel and its other tags. */
+export async function getTopicTagVideos(input: { tag: string; page?: number }) {
+  await requireAdmin();
+  const tag = cleanTag(input.tag);
+  const page = Math.max(0, Math.floor(Number(input.page) || 0));
+  const where = { durationSeconds: { gt: MIN_VIDEO_DURATION_SECONDS }, topicTags: { some: { tag } } };
+  const [total, rows, label] = await Promise.all([
+    prisma.channelVideo.count({ where }),
+    prisma.channelVideo.findMany({
+      where,
+      orderBy: [{ viewCount: "desc" }, { id: "desc" }],
+      skip: page * TAG_PAGE_SIZE,
+      take: TAG_PAGE_SIZE + 1,
+      select: {
+        id: true, title: true, thumbnail: true, viewCount: true, publishedAt: true, topicSource: true, topicAnalyzedAt: true,
+        channel: { select: { id: true, title: true, logo_url: true } },
+        topicTags: { select: { category: true, tag: true } },
+      },
+    }),
+    topicTagLabeler(),
+  ]);
+  const order = new Map(TOPIC_CATEGORIES.map((category, index) => [category.key as string, index]));
+  return {
+    total,
+    hasMore: rows.length > TAG_PAGE_SIZE,
+    videos: rows.slice(0, TAG_PAGE_SIZE).map(row => ({
+      id: row.id,
+      title: row.title,
+      thumbnail: row.thumbnail,
+      viewCount: row.viewCount.toString(),
+      publishedAt: row.publishedAt?.toISOString() ?? null,
+      // Videos waiting to be re-tagged keep their old tags until the night run reaches them.
+      waiting: !row.topicAnalyzedAt,
+      source: row.topicAnalyzedAt ? row.topicSource : null,
+      channel: row.channel,
+      tags: row.topicTags
+        .map(item => ({ tag: item.tag, category: item.category, label: label(item.tag) }))
+        .sort((a, b) => (order.get(a.category) ?? 9) - (order.get(b.category) ?? 9)),
+    })),
+  };
+}
