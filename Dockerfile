@@ -20,7 +20,10 @@ COPY . .
 # Generate the Prisma client
 RUN npx prisma generate
 
-# Build the Next.js application
+# Build the Next.js application. A fixed key (from .env, passed by docker-compose) keeps
+# server action IDs the same across rebuilds, so open tabs keep working after a redeploy.
+ARG NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
+ENV NEXT_SERVER_ACTIONS_ENCRYPTION_KEY=$NEXT_SERVER_ACTIONS_ENCRYPTION_KEY
 RUN npm run build
 
 EXPOSE 3000
