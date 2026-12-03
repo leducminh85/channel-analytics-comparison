@@ -4,7 +4,7 @@ import { getServerSession } from "next-auth";
 import type { Prisma } from "@prisma/client";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
-import { getSessionUserId, requireGroupAccess } from "@/lib/groupAccess";
+import { getSessionUserId, isAdminSession, requireGroupAccess } from "@/lib/groupAccess";
 import { ACTIVE_SYNC_STATUSES, SYNC_LEASE_MS, scheduleVideoSync } from "@/lib/services/videoSync";
 import { MIN_VIDEO_DURATION_SECONDS } from "@/lib/services/youtubeVideos";
 import { publicationRange } from "@/lib/videoFilters";
@@ -29,7 +29,8 @@ export async function listChannelVideos(input: { channelId?: string; groupId?: s
     const session = await getServerSession(authOptions);
     const userId = getSessionUserId(session);
     if (!userId || !input.groupId) throw new Error("Không có quyền truy cập nhóm.");
-    await requireGroupAccess(input.groupId, userId, ["OWNER", "EDITOR", "VIEWER"]);
+    // Admins read every group, like the single-channel view (authorize) and the topics tab.
+    if (!isAdminSession(session)) await requireGroupAccess(input.groupId, userId, ["OWNER", "EDITOR", "VIEWER"]);
     scope = { channel: { groups: { some: { groupId: input.groupId } } } };
   }
   scope = { ...scope, durationSeconds: { gt: MIN_VIDEO_DURATION_SECONDS } };
