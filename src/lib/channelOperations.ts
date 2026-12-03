@@ -1,11 +1,9 @@
 
 import prisma from "@/lib/prisma";
 import { getChannelIdFromUrl, getChannelStats } from "@/lib/services/youtube";
-import { getVidiqStats } from "@/lib/services/vidiq";
 import { authOptions } from "@/lib/auth";
 import { getServerSession } from "next-auth";
 import { revalidatePath } from "next/cache";
-import { persistVidiqStats } from "@/lib/services/persistStats";
 import { enqueueUpdates, getUpdateProgress } from "@/lib/updateQueue";
 import { getSessionUserId, requireGroupAccess } from "@/lib/groupAccess";
 import type { Prisma } from "@prisma/client";
@@ -338,32 +336,9 @@ export async function addChannelToGroup(url: string, groupId: string) {
       viewCount: youtubeStats.viewCount,
     });
 
-    let vidiqData: Awaited<ReturnType<typeof getVidiqStats>> | null = null;
-    let warning: string | undefined;
-
-    try {
-      vidiqData = await getVidiqStats(youtubeChannelId);
-      logChannelImport("info", "add:vidiq-data-fetched", {
-        url,
-        normalizedUrl,
-        groupId,
-        youtubeChannelId,
-        views30Days: vidiqData.views30Days,
-        dailyStatsCount: vidiqData.dailyStats.length,
-        monthlyStatsCount: vidiqData.monthlyStats.length,
-      });
-    } catch (vidiqError) {
-      console.error("VidIQ fetch failed, channel will be added without VidIQ stats:", vidiqError);
-      logChannelImport("warn", "add:vidiq-data-failed", {
-        url,
-        normalizedUrl,
-        groupId,
-        youtubeChannelId,
-        error: getErrorLog(vidiqError),
-      });
-      warning = "Kênh đã được thêm, nhưng chưa lấy được một phần dữ liệu tăng trưởng.";
-    }
-
+    // VidIQ growth stats are not fetched here: every VidIQ request in the app is spaced 30 s apart
+    // (vidiqRateLimit.ts), so waiting for one made adding a channel take up to a minute. The update
+    // worker fetches them right after, together with the video list (enqueueUpdates below).
     const attemptedAt = new Date();
 
     // 3. Create/link the channel atomically. If the channel already exists, do not overwrite its old stats here.
@@ -379,20 +354,12 @@ export async function addChannelToGroup(url: string, groupId: string) {
           subscriberCount: youtubeStats.subscriberCount,
           videoCount: youtubeStats.videoCount,
           viewCount: youtubeStats.viewCount,
-          views30Days: vidiqData?.views30Days ?? 0,
           youtubeUpdatedAt: attemptedAt,
-          vidiqUpdatedAt: vidiqData ? attemptedAt : undefined,
           lastUpdateAttemptAt: attemptedAt,
-          lastUpdateStatus: vidiqData ? "SUCCESS" : "VIDIQ_FAILED",
         },
       });
 
       await linkChannelToGroup(upsertedChannel.id, groupId, tx);
-
-      if (vidiqData) {
-        await persistVidiqStats(tx, upsertedChannel.id, vidiqData);
-      }
-
       return upsertedChannel;
     });
 
@@ -405,26 +372,14 @@ export async function addChannelToGroup(url: string, groupId: string) {
       title: channel.title,
     });
 
-    // 5. VidIQ stats are persisted in the transaction above only when the API succeeds.
-    if (vidiqData) {
-      logChannelImport("info", "add:vidiq-stats-persisted", {
-        url,
-        normalizedUrl,
-        groupId,
-        dbChannelId: channel.id,
-        youtubeChannelId,
-        dailyStatsCount: vidiqData.dailyStats.length,
-        monthlyStatsCount: vidiqData.monthlyStats.length,
-      });
-    }
-
-    await scheduleVideoSync(channel.id);
+    // Growth stats (VidIQ), then the video list, in the background.
+    await enqueueUpdates("ADD", [channel.id]);
 
     // 6. Revalidate cached UI routes that depend on this group.
     revalidatePath("/dashboard");
     revalidatePath(`/group/${groupId}`);
 
-    return { success: true, channelId: channel.id, warning };
+    return { success: true, channelId: channel.id };
   } catch (error: unknown) {
     logChannelImport("error", "add:failed", {
       url,
@@ -662,7 +617,7 @@ export async function importChannelsToGroup(inputs: string[], groupId: string) {
         message:
           item.status === "existing"
             ? "Đã thêm từ dữ liệu có sẵn"
-            : result.warning || "Đã lấy dữ liệu và thêm kênh",
+            : "Đã thêm kênh, đang lấy số liệu tăng trưởng và video",
         channelId: result.channelId,
       });
     } catch (error: unknown) {
