@@ -1,5 +1,6 @@
 "use client";
 
+import TopicBackfillPanel from "@/components/TopicBackfillPanel";
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Image from "next/image";
 import {
@@ -35,8 +36,9 @@ export default function TopicTagManager() {
     <div className="mx-auto max-w-7xl space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-[#20263A]">Quản lý tag chủ đề</h1>
-        <p className="mt-1 text-sm text-[#667085]">Sửa tên, gộp hoặc xoá tag trên toàn bộ video, và xem kênh nào đã được gắn tag tới đâu.</p>
+        <p className="mt-1 text-sm text-[#667085]">Bật lịch gắn tag ban đầu, sửa tên, gộp hoặc xoá tag trên toàn bộ video, và xem kênh nào đã được gắn tag tới đâu.</p>
       </div>
+      <TopicBackfillPanel />
       <div role="tablist" aria-label="Quản lý tag" className="inline-flex rounded-xl border border-[#E5EAF4] bg-white p-1">
         {([["library", "Kho tag", Tags], ["channels", "Theo kênh", Tv]] as const).map(([key, label, Icon]) => (
           <button

@@ -35,7 +35,6 @@ import {
 import ConfirmModal from "@/components/ConfirmModal";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
 import UpdateQueueStatus from "@/components/UpdateQueueStatus";
-import TopicBackfillPanel from "@/components/TopicBackfillPanel";
 
 interface AdminUser {
   id: string;
@@ -748,8 +747,6 @@ export default function AdminPage() {
           </>
         )}
       </section>
-
-      <TopicBackfillPanel />
 
       {videoChannel && <div className="space-y-2">
         <div className="flex justify-end"><button onClick={() => setVideoChannel(null)} className="text-sm text-slate-500 hover:text-indigo-600">Đóng thư viện video</button></div>
