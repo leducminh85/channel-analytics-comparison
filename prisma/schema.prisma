@@ -113,6 +113,10 @@ model Channel {
   vidiqUpdatedAt      DateTime?
   lastUpdateAttemptAt DateTime?
   lastUpdateStatus    String?
+  // Main Category of the channel for topic tagging (AI over its top titles); null = not decided yet.
+  topicCategory       String?
+  topicFamily         String? // CRIME | OTHER: crime channels get the fixed Story Angle list
+  topicCategoryAt     DateTime?
   dailyStats          DailyStat[]
   monthlyStats        MonthlyStat[]
   groups              GroupChannel[]

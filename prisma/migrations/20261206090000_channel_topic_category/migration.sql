@@ -1,0 +1,3 @@
+ALTER TABLE "channels" ADD COLUMN IF NOT EXISTS "topicCategory" TEXT;
+ALTER TABLE "channels" ADD COLUMN IF NOT EXISTS "topicFamily" TEXT;
+ALTER TABLE "channels" ADD COLUMN IF NOT EXISTS "topicCategoryAt" TIMESTAMP(3);

@@ -3,15 +3,14 @@
 import { useEffect, useRef, useState } from "react";
 import { Check, FileText, Loader2, Play, Square, Tags } from "lucide-react";
 import SelectMenu from "@/components/SelectMenu";
-import { getTopicBackfillLogs, getTopicBackfillStatus, runTopicBackfillNow, stopTopicBackfill, updateTopicBackfill } from "@/app/actions/topicBackfillActions";
+import { Bone } from "@/components/Skeleton";
+import { getTopicBackfillLogs, getTopicBackfillStatus, startTopicBackfill, stopTopicBackfill, updateTopicBackfill } from "@/app/actions/topicBackfillActions";
 
 type Status = Awaited<ReturnType<typeof getTopicBackfillStatus>>;
 type LogRow = Awaited<ReturnType<typeof getTopicBackfillLogs>>[number];
 type Settings = Parameters<typeof updateTopicBackfill>[0];
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => [String(hour), `${String(hour).padStart(2, "0")}:00`] as const);
-const PER_CHANNEL = [["20", "20 video"], ["50", "50 video"], ["100", "100 video"], ["200", "200 video"]] as const;
-const GRIDS = [["1", "1 ảnh (chính xác nhất)"], ["2", "2 ảnh (nhanh hơn)"], ["4", "4 ảnh (nhanh nhất, kém chính xác)"]] as const;
 const fmt = (value: number) => value.toLocaleString("vi-VN");
 const vnTime = (iso: string, withDate = false) => {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-GB", {
@@ -20,7 +19,7 @@ const vnTime = (iso: string, withDate = false) => {
   return withDate ? `${parts.day}/${parts.month} ${parts.hour}:${parts.minute}:${parts.second}` : `${parts.hour}:${parts.minute}`;
 };
 
-/** Admin control for the night-time initial tagging of each channel's most viewed videos. */
+/** Admin control for tagging every video: Start / Stop by hand, or a nightly window. */
 export default function TopicBackfillPanel() {
   const [status, setStatus] = useState<Status | null>(null);
   const [saving, setSaving] = useState(false);
@@ -56,11 +55,10 @@ export default function TopicBackfillPanel() {
   }
   const save = (settings: Settings) => run(() => updateTopicBackfill(settings));
 
-  const forced = Boolean(status?.forceUntil && new Date(status.forceUntil) > new Date());
   const percent = status?.target ? Math.min(100, Math.round((status.done / status.target) * 100)) : 0;
   const state = !status ? null
     : status.remaining === 0 ? { text: "Đã xong", tone: "bg-emerald-50 text-emerald-700 ring-emerald-200" }
-      : status.active ? { text: forced ? `Đang chạy thử tới ${vnTime(status.forceUntil!)}` : "Đang chạy", tone: "bg-indigo-50 text-indigo-700 ring-indigo-200" }
+      : status.active ? { text: "Đang chạy", tone: "bg-indigo-50 text-indigo-700 ring-indigo-200" }
         : status.enabled ? { text: `Chờ tới ${HOURS[status.startHour][1]}`, tone: "bg-amber-50 text-amber-700 ring-amber-200" }
           : { text: "Đang tắt", tone: "bg-slate-100 text-slate-600 ring-slate-200" };
 
@@ -69,7 +67,7 @@ export default function TopicBackfillPanel() {
       <div className="flex flex-col gap-4 border-b border-slate-100 bg-slate-50/50 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <h2 id="backfill-title" className="flex items-center gap-2 text-base font-bold text-slate-900">
-            <Tags className="h-5 w-5 text-indigo-600" /> Gắn tag ban đầu
+            <Tags className="h-5 w-5 text-indigo-600" /> Gắn tag video
             {state && (
               <span aria-live="polite" className={`ml-1 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${state.tone}`}>
                 {status?.active && status.remaining > 0 && <Loader2 size={12} className="animate-spin" />}
@@ -77,7 +75,6 @@ export default function TopicBackfillPanel() {
               </span>
             )}
           </h2>
-          <p className="mt-1 text-sm text-slate-500">AI đọc thumbnail và tiêu đề để gắn tag cho các video nhiều view nhất của mỗi kênh.</p>
         </div>
         {status && (
           <label className="flex shrink-0 cursor-pointer items-center gap-3 text-sm font-medium text-slate-700">
@@ -94,50 +91,37 @@ export default function TopicBackfillPanel() {
       </div>
 
       {!status ? (
-        <p role="status" className="p-4 text-sm text-slate-500">{failed ? "Không tải được trạng thái. Đang thử lại…" : "Đang tải…"}</p>
+        failed ? <p role="status" className="p-4 text-sm text-slate-500">Không tải được trạng thái. Đang thử lại…</p> : <PanelSkeleton />
       ) : (
         <div className="space-y-5 p-4">
           <div>
             <div className="grid grid-cols-3 gap-3">
-              <Stat label="Đã gắn tag" value={`${fmt(status.done)}`} hint={`/ ${fmt(status.target)} video · ${percent}%`} />
-              <Stat label="Còn lại" value={fmt(status.remaining)} hint={`video · ${status.channels} kênh`} />
-              <Stat
-                label="Ước tính"
-                value={status.remaining === 0 ? "—" : status.hoursNeeded < 1 ? "< 1 giờ" : `~${Math.ceil(status.hoursNeeded)} giờ`}
-                hint={status.remaining && status.nightsNeeded ? `khoảng ${status.nightsNeeded} đêm` : ""}
-              />
+              <Stat label="Đã gắn tag" value={`${fmt(status.done)} / ${fmt(status.target)}`} hint={`${percent}%`} />
+              <Stat label="Còn lại" value={fmt(status.remaining)} hint="video" />
+              <Stat label="Ước tính" value={status.remaining === 0 ? "—" : status.hoursNeeded < 1 ? "< 1 giờ" : `~${Math.ceil(status.hoursNeeded)} giờ`} hint="chạy liên tục" />
             </div>
             <div className="mt-3 h-2 overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} aria-label="Tiến độ gắn tag">
               <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${percent}%` }} />
             </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)]">
-            <Field label="Khung giờ chạy (giờ VN)">
+          <div>
+            <Field label="Khung giờ chạy mỗi đêm (giờ VN)">
               <div className="flex items-center gap-2">
                 <SelectMenu size="md" label="Giờ bắt đầu" value={String(status.startHour)} options={HOURS} onChange={value => save({ startHour: Number(value) })} className="w-[100px]" />
                 <span aria-hidden="true" className="text-slate-400">→</span>
                 <SelectMenu size="md" label="Giờ kết thúc" value={String(status.endHour)} options={HOURS} onChange={value => save({ endHour: Number(value) })} className="w-[100px]" />
               </div>
             </Field>
-            <Field label="Số video mỗi kênh">
-              <SelectMenu size="md" label="Số video mỗi kênh" value={String(status.perChannel)} options={withCurrent(PER_CHANNEL, status.perChannel, "video")} onChange={value => save({ perChannel: Number(value) })} />
-            </Field>
-            <Field label="Ảnh mỗi lần gọi AI">
-              <SelectMenu size="md" label="Số thumbnail mỗi lần gọi AI" value={String(status.gridSize)} options={GRIDS} onChange={value => save({ gridSize: Number(value) })} />
-            </Field>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-4">
-            {status.active ? (
-              <button type="button" disabled={saving} onClick={() => run(stopTopicBackfill)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
-                <Square size={14} /> Dừng tiến trình
-              </button>
-            ) : (
-              <button type="button" disabled={saving || status.remaining === 0} onClick={() => run(() => runTopicBackfillNow(30))} className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                <Play size={14} /> Chạy thử 30 phút
-              </button>
-            )}
+            <button type="button" disabled={saving || status.active || status.remaining === 0} onClick={() => run(startTopicBackfill)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-indigo-600 px-4 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+              <Play size={14} /> Start
+            </button>
+            <button type="button" disabled={saving || (!status.active && !status.manual)} onClick={() => run(stopTopicBackfill)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50">
+              <Square size={14} /> Stop
+            </button>
             <button
               type="button" aria-expanded={logOpen} onClick={() => setLogOpen(open => !open)}
               className={`inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-sm font-semibold transition-colors ${logOpen ? "border-indigo-200 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-700 hover:bg-slate-50"}`}
@@ -177,8 +161,21 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
   );
 }
 
-function withCurrent(options: readonly (readonly [string, string])[], current: number, unit: string) {
-  return options.some(([value]) => value === String(current)) ? options : [...options, [String(current), `${current} ${unit}`] as const];
+function PanelSkeleton() {
+  return (
+    <div className="space-y-5 p-4" aria-busy="true" aria-label="Đang tải">
+      <div className="grid grid-cols-3 gap-3">
+        {[0, 1, 2].map(card => (
+          <div key={card} className="space-y-2 rounded-xl bg-slate-50 px-3 py-2.5">
+            <Bone className="h-3 w-16" /><Bone className="h-5 w-24" /><Bone className="h-3 w-10" />
+          </div>
+        ))}
+      </div>
+      <Bone className="h-2 w-full rounded-full" />
+      <div className="flex gap-2"><Bone className="h-10 w-[100px] rounded-xl" /><Bone className="h-10 w-[100px] rounded-xl" /></div>
+      <div className="flex gap-2 border-t border-slate-100 pt-4"><Bone className="h-10 w-24 rounded-xl" /><Bone className="h-10 w-24 rounded-xl" /><Bone className="h-10 w-28 rounded-xl" /></div>
+    </div>
+  );
 }
 
 /** Latest activity of the tagging worker, refreshed while open. */
@@ -214,7 +211,12 @@ function BackfillLog() {
         </div>
       </div>
       <ol className="max-h-96 divide-y divide-slate-100 overflow-y-auto overscroll-contain text-sm">
-        {rows === null && <li className="px-3 py-4 text-slate-500">Đang tải…</li>}
+        {rows === null && Array.from({ length: 6 }, (_, row) => (
+          <li key={row} className="flex gap-3 px-3 py-2" aria-hidden="true">
+            <Bone className="h-3 w-24 shrink-0" />
+            <div className="min-w-0 flex-1 space-y-1.5"><Bone className={`h-3.5 ${["w-3/4", "w-1/2", "w-2/3"][row % 3]}`} /><Bone className="h-3 w-1/3" /></div>
+          </li>
+        ))}
         {rows?.length === 0 && <li className="px-3 py-4 text-slate-500">{errorsOnly ? "Không có lỗi nào." : "Chưa có hoạt động nào."}</li>}
         {rows?.map(row => (
           <li key={row.id} className="flex gap-3 px-3 py-2">

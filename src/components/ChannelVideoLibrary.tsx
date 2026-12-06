@@ -2,10 +2,11 @@
 
 import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartNoAxesColumnIncreasing, CalendarRange, Maximize, Minimize, Eye, EyeOff, TrendingUp, Zap, Check, ChevronLeft, ChevronRight, Columns3, Grid2X2, Square, ExternalLink, Film, Loader2, Play, Plus, Search, X } from "lucide-react";
+import { ArrowDownWideNarrow, ArrowUpWideNarrow, ChartNoAxesColumnIncreasing, CalendarRange, Maximize, Minimize, Eye, EyeOff, TrendingUp, Zap, Check, ChevronLeft, ChevronRight, Columns3, Grid2X2, Square, ExternalLink, Film, Play, Plus, Search, X } from "lucide-react";
 import { getVideoDetails, listChannelVideos } from "@/app/actions/videoActions";
 import ChannelPicker, { ChannelAvatar } from "@/components/ChannelPicker";
 import SelectMenu from "@/components/SelectMenu";
+import { Bone } from "@/components/Skeleton";
 
 type LibraryData = Awaited<ReturnType<typeof listChannelVideos>>;
 type Video = LibraryData["videos"][number];
@@ -75,7 +76,7 @@ function VideoDetail({ video, channelId, groupId, onClose }: {
           </a>
         </div>
         {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
-        {!detail && !error && <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="animate-spin" size={16} /> Đang tải chi tiết...</p>}
+        {!detail && !error && <div className="space-y-2" aria-busy="true" aria-label="Đang tải chi tiết"><Bone className="h-4 w-16" /><Bone className="h-28 w-full rounded-xl" /></div>}
         {detail && <>
           <section>
             <h3 className="mb-2 text-sm font-semibold text-slate-800">Mô tả</h3>
@@ -165,7 +166,7 @@ function VideoBrowser({ channel, groupId, sort, query, breakoutOnly, startDate, 
 
   return <div ref={browserRef} className={infinite && !column ? "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" : "min-w-0"}>
     {error && <div role="alert" className="mx-5 mb-4 flex items-center justify-between rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}<button onClick={() => setRevision(value => value + 1)} className="ml-3 underline">Tải lại</button></div>}
-    {loading && (!infinite || !data) ? <div className={gridClass}>{[0, 1, 2].map(item => <div key={item} className="h-64 animate-pulse rounded-xl bg-slate-100" />)}</div>
+    {loading && (!infinite || !data) ? <div className={gridClass} aria-busy="true" aria-label="Đang tải video">{Array.from({ length: 8 }, (_, item) => <VideoCardSkeleton key={item} />)}</div>
       : data?.videos.length ? <div className={gridClass}>
         {data.videos.map(video => <VideoCard key={video.id} video={video} onSelect={() => setSelected(video)} />)}
       </div> : <div className="px-5 py-12 text-center">
@@ -177,11 +178,23 @@ function VideoBrowser({ channel, groupId, sort, query, breakoutOnly, startDate, 
       <span>{data.total.toLocaleString("vi-VN")} kết quả · Trang {data.page}/{data.pages}</span>
       <div className="flex gap-2"><button aria-label="Trang trước" disabled={loading || data.page <= 1} onClick={() => setPage(data.page - 1)} className={buttonClass}><ChevronLeft size={16} /></button><button aria-label="Trang sau" disabled={loading || data.page >= data.pages} onClick={() => setPage(data.page + 1)} className={buttonClass}><ChevronRight size={16} /></button></div>
     </div>}
-    {infinite && <div ref={sentinelRef} role="status" className={loading ? "flex items-center justify-center gap-2 px-5 py-4 text-sm text-slate-500" : "h-px"}>
-      {loading && <><Loader2 size={16} className="animate-spin" />Đang tải…</>}
+    {infinite && <div ref={sentinelRef} aria-busy={loading} className={loading && data ? "" : "h-px"}>
+      {loading && data && <div className={gridClass} aria-hidden="true">{Array.from({ length: 4 }, (_, item) => <VideoCardSkeleton key={item} />)}</div>}
     </div>}
     {selected && <VideoDetail key={selected.id} video={selected} channelId={selected.channelId} groupId={groupId} onClose={() => { setSelected(null); setRevision(value => value + 1); }} />}
   </div>;
+}
+
+function VideoCardSkeleton() {
+  return (
+    <div className="p-2" aria-hidden="true">
+      <Bone className="aspect-video w-full rounded-lg" />
+      <div className="flex gap-2.5 px-1 pt-3">
+        <Bone className="h-9 w-9 shrink-0 rounded-full" />
+        <div className="min-w-0 flex-1 space-y-2"><Bone className="h-3.5 w-11/12" /><Bone className="h-3.5 w-2/3" /><Bone className="h-3 w-1/2" /></div>
+      </div>
+    </div>
+  );
 }
 
 function VideoCard({ video, onSelect }: { video: Video; onSelect: () => void }) {

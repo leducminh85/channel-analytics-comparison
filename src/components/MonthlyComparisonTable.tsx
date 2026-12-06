@@ -3,6 +3,8 @@
 import Image from "next/image";
 import { Calendar, ChevronDown, ChevronUp, ChevronsUpDown, Download, Filter } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Bone } from "@/components/Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
 import {
   updateMonthlyComparisonSettings,
   type MonthlyComparisonSettings,
@@ -338,6 +340,11 @@ export default function MonthlyComparisonTable({
     };
   }, [channels, settings, views30DaysSortDirection]);
 
+  // Rows appear 30 at a time as the user scrolls (groups can hold hundreds of channels).
+  const [rowCount, setRowCount] = useState(30);
+  const moreRows = rowCount < displayChannels.length;
+  const rowSentinel = useLoadMore<HTMLTableRowElement>(() => setRowCount(count => count + 30), moreRows);
+
   const handleSortMonth = (month: string) => {
     setViews30DaysSortDirection(null);
 
@@ -621,7 +628,7 @@ export default function MonthlyComparisonTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F1F4FF]">
-            {displayChannels.map((channel) => (
+            {displayChannels.slice(0, rowCount).map((channel) => (
               <tr key={channel.id} className="hover:bg-[#F7F9FF] transition-colors">
                 <td className="sticky left-0 z-10 bg-white px-5 py-3.5 font-bold text-[#20263A] border-r border-[#E5EAF4]">
                   <div className="flex items-center gap-2.5">
@@ -659,6 +666,7 @@ export default function MonthlyComparisonTable({
                 </td>
               </tr>
             ))}
+            {moreRows && <tr ref={rowSentinel} aria-hidden="true"><td colSpan={visibleMonths.length + 2} className="px-5 py-3"><div className="flex items-center gap-3"><Bone className="h-6 w-6 rounded-full" /><Bone className="h-4 w-40" /><Bone className="ml-auto h-4 w-24" /></div></td></tr>}
           </tbody>
         </table>
       </div>

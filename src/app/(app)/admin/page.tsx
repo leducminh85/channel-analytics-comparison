@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getUsers, createUser, deleteUser, resetPassword } from "@/app/actions/userActions";
 import {
   deleteAdminChannel,
@@ -34,6 +34,8 @@ import {
 } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
+import { Bone } from "@/components/Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
 import UpdateQueueStatus from "@/components/UpdateQueueStatus";
 
 interface AdminUser {
@@ -121,6 +123,9 @@ export default function AdminPage() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [channels, setChannels] = useState<AdminChannel[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(true);
+  const [userTotal, setUserTotal] = useState(0);
+  const [userHasMore, setUserHasMore] = useState(false);
+  const [userSearch, setUserSearch] = useState("");
   const [loadingChannels, setLoadingChannels] = useState(false);
   const [loadingMoreChannels, setLoadingMoreChannels] = useState(false);
   const [channelsExpanded, setChannelsExpanded] = useState(false);
@@ -144,9 +149,18 @@ export default function AdminPage() {
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const channelLoadMoreRef = useRef<HTMLDivElement | null>(null);
 
+  // Typing waits a moment, then searches on the server from the first page.
   useEffect(() => {
-    fetchUsers();
-  }, []);
+    const timeoutId = window.setTimeout(() => setUserSearch(searchTerm.trim()), 300);
+    return () => window.clearTimeout(timeoutId);
+  }, [searchTerm]);
+
+  useEffect(() => {
+    void fetchUsers({ reset: true, search: userSearch });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userSearch]);
+
+  const userLoadMoreRef = useLoadMore<HTMLTableRowElement>(() => { void fetchUsers(); }, userHasMore && !loadingUsers);
 
   useEffect(() => {
     if (!toast) return;
@@ -155,11 +169,14 @@ export default function AdminPage() {
     return () => window.clearTimeout(timeoutId);
   }, [toast]);
 
-  async function fetchUsers() {
+  async function fetchUsers({ reset = false, search = userSearch }: { reset?: boolean; search?: string } = {}) {
     setLoadingUsers(true);
+    if (reset) setUsers([]);
     try {
-      const data = await getUsers();
-      setUsers(data as AdminUser[]);
+      const data = await getUsers({ search, offset: reset ? 0 : users.length });
+      setUsers(current => (reset ? data.users : [...current, ...data.users]) as AdminUser[]);
+      setUserTotal(data.total);
+      setUserHasMore(data.hasMore);
     } catch (error: unknown) {
       setToast({ type: "error", text: getErrorMessage(error, "Không thể tải danh sách user") });
     } finally {
@@ -235,7 +252,7 @@ export default function AdminPage() {
       setToast({ type: "success", text: "Tạo tài khoản thành công" });
       setIsModalOpen(false);
       resetForm();
-      fetchUsers();
+      void fetchUsers({ reset: true });
     } catch (error: unknown) {
       setToast({ type: "error", text: getErrorMessage(error, "Không thể tạo tài khoản") });
     } finally {
@@ -267,7 +284,7 @@ export default function AdminPage() {
     setToast(null);
     try {
       await deleteUser(user.id);
-      await fetchUsers();
+      await fetchUsers({ reset: true });
       setConfirmState(null);
       setToast({ type: "success", text: `Đã xoá tài khoản ${user.email || user.name || ""}` });
     } catch (error: unknown) {
@@ -354,15 +371,7 @@ export default function AdminPage() {
     setSelectedUser(null);
   };
 
-  const filteredUsers = useMemo(
-    () =>
-      users.filter(
-        (user) =>
-          user.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          user.email?.toLowerCase().includes(searchTerm.toLowerCase())
-      ),
-    [searchTerm, users]
-  );
+
 
   const channelSummary =
     channelTotal === null
@@ -424,7 +433,7 @@ export default function AdminPage() {
               <Users className="h-5 w-5 text-indigo-600" />
               Quản lý người dùng
             </h2>
-            <p className="mt-1 text-sm text-slate-500">Tổng cộng {users.length} người dùng</p>
+            <p className="mt-1 text-sm text-slate-500">Tổng cộng {userTotal} người dùng</p>
           </div>
           <div className="relative w-full sm:w-96">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
@@ -449,24 +458,7 @@ export default function AdminPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {loadingUsers
-                ? Array.from({ length: 3 }).map((_, index) => (
-                    <tr key={index} className="animate-pulse">
-                      <td className="px-6 py-4">
-                        <div className="h-10 w-40 rounded-lg bg-slate-100" />
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="h-6 w-20 rounded-full bg-slate-100" />
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="ml-auto h-8 w-8 rounded-lg bg-slate-100" />
-                      </td>
-                    </tr>
-                  ))
-                : filteredUsers.map((user) => (
+              {users.map((user) => (
                     <tr key={user.id} className="transition-colors hover:bg-slate-50/80">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-3">
@@ -525,9 +517,23 @@ export default function AdminPage() {
                       </td>
                     </tr>
                   ))}
+              {loadingUsers && Array.from({ length: users.length ? 2 : 6 }).map((_, index) => (
+                <tr key={`skeleton-${index}`} aria-hidden="true">
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <Bone className="h-10 w-10 rounded-full" />
+                      <div className="space-y-1.5"><Bone className="h-3.5 w-32" /><Bone className="h-3 w-44" /></div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4"><Bone className="h-6 w-16 rounded-full" /></td>
+                  <td className="px-6 py-4"><Bone className="h-4 w-20" /></td>
+                  <td className="px-6 py-4"><div className="flex justify-end gap-2"><Bone className="h-8 w-8 rounded-lg" /><Bone className="h-8 w-8 rounded-lg" /><Bone className="h-8 w-8 rounded-lg" /></div></td>
+                </tr>
+              ))}
+              {!loadingUsers && userHasMore && <tr ref={userLoadMoreRef} aria-hidden="true"><td colSpan={4} className="h-px p-0" /></tr>}
             </tbody>
           </table>
-          {!loadingUsers && filteredUsers.length === 0 && (
+          {!loadingUsers && users.length === 0 && (
             <div className="p-12 text-center text-slate-500">Không tìm thấy người dùng nào phù hợp</div>
           )}
         </div>
@@ -738,10 +744,15 @@ export default function AdminPage() {
                 ref={channelLoadMoreRef}
                 className="flex min-h-16 items-center justify-center border-t border-slate-100 p-4 text-sm text-slate-500"
               >
-                <span className="inline-flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Đang tải thêm kênh...
-                </span>
+                <div className="w-full space-y-3" aria-hidden="true">
+                  {[0, 1, 2].map(row => (
+                    <div key={row} className="flex items-center gap-4">
+                      <Bone className="h-10 w-10 shrink-0 rounded-full" />
+                      <div className="flex-1 space-y-1.5"><Bone className={`h-3.5 ${["w-48", "w-40", "w-56"][row]}`} /><Bone className="h-3 w-32" /></div>
+                      <Bone className="h-4 w-16" /><Bone className="h-4 w-16" /><Bone className="h-8 w-20 rounded-lg" />
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
           </>

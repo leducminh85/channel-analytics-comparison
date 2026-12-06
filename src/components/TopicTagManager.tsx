@@ -8,23 +8,31 @@ import {
 } from "lucide-react";
 import ConfirmModal from "@/components/ConfirmModal";
 import SelectMenu from "@/components/SelectMenu";
+import { Bone } from "@/components/Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
 import {
   deleteTopicTag, getChannelTagCoverage, getChannelTagVideos, getTagLibrary, getTopicTagVideos, mergeTopicTag, renameTopicTag, restoreTopicTag,
-  type ChannelTagCoverage, type ChannelTagVideoFilter, type TagLibraryEntry,
+  type ChannelTagCoverage, type ChannelTagVideoFilter, type CoverageSort, type TagLibraryEntry,
 } from "@/app/actions/topicTagAdminActions";
 
 type Library = Awaited<ReturnType<typeof getTagLibrary>>;
 type ChannelVideos = Awaited<ReturnType<typeof getChannelTagVideos>>["videos"];
 type TagVideos = Awaited<ReturnType<typeof getTopicTagVideos>>["videos"];
+type Coverage = Awaited<ReturnType<typeof getChannelTagCoverage>>;
+
+// Tags shown per column before scrolling loads more.
+const TAG_STEP = 25;
 
 const numberFormat = new Intl.NumberFormat("vi-VN");
 const compact = new Intl.NumberFormat("vi-VN", { notation: "compact", maximumFractionDigits: 1 });
 
 // One colour per kind of tag, the same in both tabs.
 const CATEGORY_STYLE: Record<string, { dot: string; chip: string }> = {
-  LOCATION: { dot: "bg-sky-500", chip: "bg-sky-50 text-sky-700 ring-sky-200" },
-  SUBJECT: { dot: "bg-violet-500", chip: "bg-violet-50 text-violet-700 ring-violet-200" },
-  CONFLICT: { dot: "bg-rose-500", chip: "bg-rose-50 text-rose-700 ring-rose-200" },
+  CATEGORY: { dot: "bg-slate-500", chip: "bg-slate-50 text-slate-700 ring-slate-200" },
+  TOPIC: { dot: "bg-sky-500", chip: "bg-sky-50 text-sky-700 ring-sky-200" },
+  CHARACTER: { dot: "bg-violet-500", chip: "bg-violet-50 text-violet-700 ring-violet-200" },
+  BEHAVIOR: { dot: "bg-amber-500", chip: "bg-amber-50 text-amber-700 ring-amber-200" },
+  ANGLE: { dot: "bg-rose-500", chip: "bg-rose-50 text-rose-700 ring-rose-200" },
   OTHER: { dot: "bg-slate-400", chip: "bg-slate-100 text-slate-600 ring-slate-200" },
 };
 
@@ -34,10 +42,7 @@ export default function TopicTagManager() {
   const [tab, setTab] = useState<"library" | "channels">("library");
   return (
     <div className="mx-auto max-w-7xl space-y-5">
-      <div>
-        <h1 className="text-2xl font-extrabold tracking-tight text-[#20263A]">Quản lý tag chủ đề</h1>
-        <p className="mt-1 text-sm text-[#667085]">Bật lịch gắn tag ban đầu, sửa tên, gộp hoặc xoá tag trên toàn bộ video, và xem kênh nào đã được gắn tag tới đâu.</p>
-      </div>
+      <h1 className="text-2xl font-extrabold tracking-tight text-[#20263A]">Quản lý tag chủ đề</h1>
       <TopicBackfillPanel />
       <div role="tablist" aria-label="Quản lý tag" className="inline-flex rounded-xl border border-[#E5EAF4] bg-white p-1">
         {([["library", "Kho tag", Tags], ["channels", "Theo kênh", Tv]] as const).map(([key, label, Icon]) => (
@@ -156,8 +161,7 @@ function TagLibrary() {
                 </h2>
                 <span className="text-xs font-medium text-[#667085]">{active.length} tag</span>
               </header>
-              <ul className="divide-y divide-[#F0F2F7]">
-                {active.map(entry => (
+              <TagColumn key={`${category.key}-${query}`} entries={active}>{entry => (
                   <li key={entry.tag} className="group px-4 py-2.5">
                     {editing === entry.tag ? (
                       <form className="flex items-center gap-2" onSubmit={event => { event.preventDefault(); saveEdit(entry); }}>
@@ -178,14 +182,10 @@ function TagLibrary() {
                         <button
                           type="button"
                           onClick={() => setViewing({ entry, category: category.key })}
-                          title={`${entry.hint}
-Bấm để xem các video có tag này`}
+                          title={[entry.renamed ? `Tên gốc: ${entry.defaultLabel}` : entry.tag, entry.hint].filter(Boolean).join(" · ")}
                           className="min-w-0 flex-1 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-[#7357FF]/30"
                         >
                           <span className="block truncate text-sm font-semibold text-[#20263A] group-hover:text-[#7357FF]">{entry.label}</span>
-                          <span className="block truncate text-xs text-[#98A2B3]">
-                            {entry.renamed ? `Tên gốc: ${entry.defaultLabel}` : entry.tag}
-                          </span>
                         </button>
                         <span className="shrink-0 rounded-full bg-[#F1F4FF] px-2 py-0.5 text-xs font-semibold tabular-nums text-[#475467]" title={`${numberFormat.format(entry.videos)} video`}>
                           {compact.format(entry.videos)}
@@ -198,9 +198,7 @@ Bấm để xem các video có tag này`}
                       </div>
                     )}
                   </li>
-                ))}
-                {!active.length && <li className="px-4 py-6 text-center text-sm text-[#98A2B3]">Không có tag phù hợp.</li>}
-              </ul>
+              )}</TagColumn>
               {deleted.length > 0 && <DeletedTags tags={deleted} busy={busy} onRestore={entry => run(() => restoreTopicTag({ tag: entry.tag }), next => { setLibrary(next); setNotice(`Đã khôi phục tag "${entry.label}". AI sẽ gắn lại tag này cho video mới.`); })} />}
             </section>
           );
@@ -244,6 +242,20 @@ Bấm để xem các video có tag này`}
         />
       )}
     </div>
+  );
+}
+
+/** One column of the tag library: the first tags, then more as the user scrolls down. */
+function TagColumn({ entries, children }: { entries: TagLibraryEntry[]; children: (entry: TagLibraryEntry) => React.ReactNode }) {
+  const [shown, setShown] = useState(TAG_STEP);
+  const more = shown < entries.length;
+  const sentinel = useLoadMore<HTMLLIElement>(() => setShown(count => count + TAG_STEP), more);
+  return (
+    <ul className="divide-y divide-[#F0F2F7]">
+      {entries.slice(0, shown).map(entry => <Fragment key={entry.tag}>{children(entry)}</Fragment>)}
+      {more && <li ref={sentinel} className="space-y-1.5 px-4 py-3" aria-hidden="true"><Bone className="h-3.5 w-2/3" /><Bone className="h-3.5 w-1/2" /></li>}
+      {!entries.length && <li className="px-4 py-6 text-center text-sm text-[#98A2B3]">Không có tag phù hợp.</li>}
+    </ul>
   );
 }
 
@@ -351,31 +363,49 @@ function MergeDialog({ entry, targets, busy, onClose, onMerge }: {
 
 /* --------------------------------- Theo kênh --------------------------------- */
 
-type CoverageSort = "untagged" | "target" | "tagged" | "name";
+const SORTS: [CoverageSort, string][] = [
+  ["untagged", "Còn nhiều video chưa gắn"],
+  ["progress", "Tiến độ thấp nhất"],
+  ["tagged", "Đã gắn nhiều nhất"],
+  ["name", "Tên kênh"],
+];
 
 function ChannelCoverage() {
-  const [data, setData] = useState<{ perChannel: number; channels: ChannelTagCoverage[] } | null>(null);
+  const [data, setData] = useState<Coverage | null>(null);
+  const [rows, setRows] = useState<ChannelTagCoverage[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<CoverageSort>("target");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState<CoverageSort>("untagged");
   const [open, setOpen] = useState<string | null>(null);
 
+  // A new search or sort starts over from the first page.
+  const restart = () => { setLoading(true); setRows([]); };
+  // Typing waits a moment before searching on the server.
   useEffect(() => {
-    getChannelTagCoverage().then(setData).catch(err => setError((err as Error).message));
-  }, []);
+    const timer = setTimeout(() => {
+      if (query.trim() === search) return;
+      restart();
+      setSearch(query.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query, search]);
 
-  const rows = useMemo(() => {
-    if (!data) return [];
-    const q = normalize(query.trim());
-    const list = q ? data.channels.filter(channel => normalize(channel.title).includes(q)) : [...data.channels];
-    const left = (channel: ChannelTagCoverage) => channel.target - channel.targetDone;
-    return list.sort((a, b) => {
-      if (sort === "name") return a.title.localeCompare(b.title, "vi");
-      if (sort === "tagged") return b.tagged - a.tagged || a.title.localeCompare(b.title, "vi");
-      if (sort === "untagged") return b.untagged - a.untagged || a.title.localeCompare(b.title, "vi");
-      return left(b) - left(a) || a.title.localeCompare(b.title, "vi");
-    });
-  }, [data, query, sort]);
+  // Callers set `loading` first; the request only sets state once it settles.
+  const load = useCallback((offset: number) => {
+    getChannelTagCoverage({ query: search, sort, offset })
+      .then(result => {
+        setError("");
+        setData(result);
+        setRows(current => offset ? [...current, ...result.channels] : result.channels);
+      })
+      .catch(err => setError((err as Error).message))
+      .finally(() => setLoading(false));
+  }, [search, sort]);
+
+  useEffect(() => { load(0); }, [load]);
+  const sentinel = useLoadMore<HTMLTableRowElement>(() => { setLoading(true); load(rows.length); }, Boolean(data?.hasMore) && !loading);
 
   if (!data) {
     return error
@@ -383,18 +413,14 @@ function ChannelCoverage() {
       : <CoverageSkeleton />;
   }
 
-  const sum = (key: "total" | "tagged" | "untagged" | "target" | "targetDone") => data.channels.reduce((total, channel) => total + channel[key], 0);
-  const targetDone = sum("targetDone");
-  const target = sum("target");
-  const finished = data.channels.filter(channel => channel.target > 0 && channel.targetDone >= channel.target).length;
-
+  const { totals } = data;
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Stat label={`Kênh đã xong top ${data.perChannel}`} value={`${numberFormat.format(finished)} / ${numberFormat.format(data.channels.length)}`} />
-        <Stat label={`Top ${data.perChannel} video mỗi kênh`} value={`${numberFormat.format(targetDone)} / ${numberFormat.format(target)}`} progress={target ? targetDone / target : 0} />
-        <Stat label="Tổng video đã gắn tag" value={numberFormat.format(sum("tagged"))} />
-        <Stat label="Video chưa gắn tag" value={numberFormat.format(sum("untagged"))} hint="Video dài hơn 3 phút" />
+        <Stat label="Kênh đã gắn xong" value={`${numberFormat.format(totals.finished)} / ${numberFormat.format(totals.channels)}`} />
+        <Stat label="Video đã gắn tag" value={`${numberFormat.format(totals.tagged)} / ${numberFormat.format(totals.total)}`} progress={totals.total ? totals.tagged / totals.total : 0} />
+        <Stat label="Video chưa gắn tag" value={numberFormat.format(totals.total - totals.tagged)} />
+        <Stat label="Tiến độ" value={`${totals.total ? Math.floor((totals.tagged / totals.total) * 100) : 0}%`} />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-[#E5EAF4] bg-white">
@@ -409,26 +435,16 @@ function ChannelCoverage() {
               className="h-9 w-full rounded-xl border border-[#E5EAF4] pl-9 pr-3 text-sm outline-none focus:border-[#7357FF] focus:ring-2 focus:ring-[#7357FF]/15"
             />
           </label>
-          <SelectMenu<CoverageSort>
-            label="Sắp xếp kênh"
-            value={sort}
-            onChange={setSort}
-            options={[
-              ["target", `Còn nhiều top ${data.perChannel} chưa gắn`],
-              ["untagged", "Còn nhiều video chưa gắn"],
-              ["tagged", "Đã gắn nhiều nhất"],
-              ["name", "Tên kênh"],
-            ]}
-          />
-          <span className="text-sm text-[#667085] sm:ml-auto">{numberFormat.format(rows.length)} kênh</span>
+          <SelectMenu<CoverageSort> label="Sắp xếp kênh" value={sort} onChange={value => { if (value !== sort) { restart(); setSort(value); } }} options={SORTS} />
+          <span className="text-sm text-[#667085] sm:ml-auto">{numberFormat.format(totals.matching)} kênh</span>
         </div>
+        {error && <p className="m-4 rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
         <div className="overflow-x-auto">
           <table className="w-full min-w-[720px] text-left text-sm">
             <thead className="bg-[#FAFBFD] text-xs font-semibold text-[#667085]">
               <tr>
                 <th scope="col" className="px-4 py-2.5">Kênh</th>
-                <th scope="col" className="px-4 py-2.5">Top {data.perChannel} nhiều view</th>
-                <th scope="col" className="px-4 py-2.5 text-right">Đã gắn</th>
+                <th scope="col" className="px-4 py-2.5">Đã gắn / tổng video</th>
                 <th scope="col" className="px-4 py-2.5 text-right">Chưa gắn</th>
                 <th scope="col" className="px-4 py-2.5 text-right">Số tag khác nhau</th>
                 <th scope="col" className="px-4 py-2.5 text-right">Gắn gần nhất</th>
@@ -453,35 +469,45 @@ function ChannelCoverage() {
                         </button>
                       </td>
                       <td className="px-4 py-2.5">
-                        <Progress done={channel.targetDone} total={channel.target} />
-                      </td>
-                      <td className="px-4 py-2.5 text-right tabular-nums text-[#20263A]">
-                        {numberFormat.format(channel.tagged)}
-                        {channel.tagged > channel.withTags && <span className="block text-xs text-[#98A2B3]">{numberFormat.format(channel.tagged - channel.withTags)} không có tag</span>}
+                        <Progress done={channel.tagged} total={channel.total} />
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#475467]">
                         {numberFormat.format(channel.untagged)}
-                        {channel.failed > 0 && <span className="block text-xs text-red-600">{channel.failed} lỗi</span>}
+                        {channel.failed > 0 && <span className="ml-1 text-xs text-red-600">({channel.failed} lỗi)</span>}
                       </td>
                       <td className="px-4 py-2.5 text-right tabular-nums text-[#475467]">{channel.distinctTags || "–"}</td>
                       <td className="px-4 py-2.5 text-right text-xs text-[#667085]">{channel.lastTaggedAt ? new Date(channel.lastTaggedAt).toLocaleDateString("vi-VN") : "Chưa gắn"}</td>
                     </tr>
                     {expanded && (
                       <tr>
-                        <td colSpan={6} className="bg-[#FCFCFF] px-4 py-4">
-                          <ChannelVideoTags channel={channel} perChannel={data.perChannel} />
+                        <td colSpan={5} className="bg-[#FCFCFF] px-4 py-4">
+                          <ChannelVideoTags channel={channel} />
                         </td>
                       </tr>
                     )}
                   </Fragment>
                 );
               })}
-              {!rows.length && <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-[#98A2B3]">Không có kênh phù hợp.</td></tr>}
+              {loading && Array.from({ length: rows.length ? 3 : 10 }, (_, row) => <CoverageRowSkeleton key={`s-${row}`} row={row} />)}
+              {!loading && data.hasMore && <tr ref={sentinel} aria-hidden="true"><td colSpan={5} className="h-px p-0" /></tr>}
+              {!loading && !rows.length && <tr><td colSpan={5} className="px-4 py-10 text-center text-sm text-[#98A2B3]">Không có kênh phù hợp.</td></tr>}
             </tbody>
           </table>
         </div>
       </div>
     </div>
+  );
+}
+
+function CoverageRowSkeleton({ row }: { row: number }) {
+  return (
+    <tr aria-hidden="true">
+      <td className="px-4 py-3"><div className="flex items-center gap-3"><Bone className="h-4 w-4" /><Bone className="h-7 w-7 rounded-full" /><Bone className={`h-3.5 ${["w-40", "w-32", "w-48"][row % 3]}`} /></div></td>
+      <td className="px-4 py-3"><div className="flex items-center gap-3"><Bone className="h-1.5 w-28 rounded-full" /><Bone className="h-3 w-14" /></div></td>
+      <td className="px-4 py-3"><Bone className="ml-auto h-3.5 w-10" /></td>
+      <td className="px-4 py-3"><Bone className="ml-auto h-3.5 w-8" /></td>
+      <td className="px-4 py-3"><Bone className="ml-auto h-3 w-16" /></td>
+    </tr>
   );
 }
 
@@ -508,7 +534,7 @@ function Progress({ done, total }: { done: number; total: number }) {
       <div className="h-1.5 w-28 overflow-hidden rounded-full bg-[#F1F4FF]" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}>
         <div className={`h-full rounded-full ${ratio >= 1 ? "bg-emerald-500" : "bg-[#7357FF]"}`} style={{ width: `${Math.min(100, ratio * 100)}%` }} />
       </div>
-      <span className="text-xs tabular-nums text-[#475467]">{done}/{total}</span>
+      <span className="text-xs tabular-nums text-[#475467]">{numberFormat.format(done)} / {numberFormat.format(total)}</span>
     </div>
   );
 }
@@ -529,9 +555,8 @@ const STATUS_BADGE: Record<string, { label: string; className: string }> = {
   PENDING: { label: "Chưa gắn", className: "bg-slate-100 text-slate-600" },
   ERROR: { label: "Lỗi", className: "bg-red-50 text-red-700" },
 };
-const SOURCE_LABEL: Record<string, string> = { THUMBNAIL: "thumbnail + tiêu đề", CAPTION: "caption", TITLE: "tiêu đề + mô tả" };
 
-function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage; perChannel: number }) {
+function ChannelVideoTags({ channel }: { channel: ChannelTagCoverage }) {
   const [filter, setFilter] = useState<ChannelTagVideoFilter>("all");
   const [videos, setVideos] = useState<ChannelVideos>([]);
   const [page, setPage] = useState(0);
@@ -553,6 +578,7 @@ function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage
   }, [channel.id]);
 
   useEffect(() => { load(filter, 0); }, [filter, load]);
+  const sentinel = useLoadMore<HTMLLIElement>(() => { setLoading(true); load(filter, page + 1); }, hasMore && !loading);
 
   const filters: [ChannelTagVideoFilter, string, number][] = [
     ["all", "Tất cả", channel.total],
@@ -574,7 +600,6 @@ function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage
             {label} · {numberFormat.format(count)}
           </button>
         ))}
-        <span className="text-xs text-[#98A2B3] sm:ml-auto">Xếp theo lượt xem · top {perChannel} được gắn trong đợt chạy đêm</span>
       </div>
       {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
       <ul className="divide-y divide-[#F0F2F7] overflow-hidden rounded-xl border border-[#E5EAF4] bg-white">
@@ -582,16 +607,14 @@ function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage
           const badge = STATUS_BADGE[video.status];
           return (
             <li key={video.id} className="flex items-start gap-3 px-3 py-2.5">
-              <span className={`w-8 shrink-0 pt-1 text-right text-xs tabular-nums ${video.rank <= perChannel ? "font-bold text-[#7357FF]" : "text-[#98A2B3]"}`}>#{video.rank}</span>
+              <span className="w-8 shrink-0 pt-1 text-right text-xs tabular-nums text-[#98A2B3]">#{video.rank}</span>
               <a href={`https://www.youtube.com/watch?v=${video.id}`} target="_blank" rel="noreferrer" className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-lg bg-[#F1F4FF]">
                 {video.thumbnail ? <Image src={video.thumbnail} alt="" fill sizes="96px" className="object-cover" /> : <Film className="absolute inset-0 m-auto h-5 w-5 text-slate-300" />}
               </a>
               <div className="min-w-0 flex-1">
                 <a href={`https://www.youtube.com/watch?v=${video.id}`} target="_blank" rel="noreferrer" className="line-clamp-2 text-sm font-medium text-[#20263A] hover:text-[#7357FF]">{video.title}</a>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`} title={video.error ?? undefined}>
-                    {badge.label}{video.source && SOURCE_LABEL[video.source] ? ` · ${SOURCE_LABEL[video.source]}` : ""}
-                  </span>
+                  <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge.className}`} title={video.error ?? undefined}>{badge.label}</span>
                   {video.tags.map(tag => (
                     <span key={tag.tag} className={`rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ${(CATEGORY_STYLE[tag.category] ?? CATEGORY_STYLE.OTHER).chip}`}>{tag.label}</span>
                   ))}
@@ -603,13 +626,9 @@ function ChannelVideoTags({ channel, perChannel }: { channel: ChannelTagCoverage
           );
         })}
         {loading && <VideoRowsSkeleton rows={videos.length ? 3 : 6} />}
+        {!loading && hasMore && <li ref={sentinel} aria-hidden="true" className="h-px" />}
         {!loading && !videos.length && <li className="px-3 py-8 text-center text-sm text-[#98A2B3]">Không có video.</li>}
       </ul>
-      {!loading && hasMore && (
-        <button type="button" onClick={() => { setLoading(true); load(filter, page + 1); }} className="rounded-xl border border-[#E5EAF4] bg-white px-4 py-2 text-sm font-semibold text-[#20263A] hover:bg-[#F7F9FF]">
-          Xem thêm
-        </button>
-      )}
     </div>
   );
 }
@@ -640,6 +659,7 @@ function TagVideosPanel({ entry, category, onClose }: { entry: TagLibraryEntry; 
   }, [entry.tag]);
 
   useEffect(() => { load(0); }, [load]);
+  const sentinel = useLoadMore<HTMLLIElement>(() => { setLoading(true); load(page + 1); }, hasMore && !loading);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -656,7 +676,7 @@ function TagVideosPanel({ entry, category, onClose }: { entry: TagLibraryEntry; 
           <div className="min-w-0 flex-1">
             <h2 id="tag-videos-title" className="truncate text-base font-bold text-[#20263A]">{entry.label}</h2>
             <p className="mt-0.5 text-sm text-[#667085]">
-              {total === null ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#EEF1F7] align-middle" /> : `${numberFormat.format(total)} video · xếp theo lượt xem`}
+              {total === null ? <span className="inline-block h-3.5 w-28 animate-pulse rounded bg-[#EEF1F7] align-middle" /> : `${numberFormat.format(total)} video`}
             </p>
           </div>
           <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-lg p-1.5 text-[#667085] hover:bg-[#F1F4FF]"><X className="h-5 w-5" /></button>
@@ -693,15 +713,9 @@ function TagVideosPanel({ entry, category, onClose }: { entry: TagLibraryEntry; 
               </li>
             ))}
             {loading && <VideoRowsSkeleton rows={videos.length ? 3 : 8} padded />}
+            {!loading && hasMore && <li ref={sentinel} aria-hidden="true" className="h-px" />}
             {!loading && !videos.length && !error && <li className="px-5 py-12 text-center text-sm text-[#98A2B3]">Chưa có video nào mang tag này.</li>}
           </ul>
-          {!loading && hasMore && (
-            <div className="px-5 py-4">
-              <button type="button" onClick={() => { setLoading(true); load(page + 1); }} className="w-full rounded-xl border border-[#E5EAF4] bg-white px-4 py-2 text-sm font-semibold text-[#20263A] hover:bg-[#F7F9FF]">
-                Xem thêm
-              </button>
-            </div>
-          )}
         </div>
       </aside>
     </div>
@@ -709,10 +723,6 @@ function TagVideosPanel({ entry, category, onClose }: { entry: TagLibraryEntry; 
 }
 
 /* -------------------------------- Skeletons -------------------------------- */
-
-function Bone({ className }: { className: string }) {
-  return <span className={`block animate-pulse rounded-md bg-[#EEF1F7] ${className}`} aria-hidden="true" />;
-}
 
 function LibrarySkeleton() {
   return (

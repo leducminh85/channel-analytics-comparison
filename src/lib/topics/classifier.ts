@@ -1,298 +1,178 @@
-import { TOPIC_CATEGORIES, activeTopicTags, isTopicTagEnabled, type TopicCategory } from "./taxonomy";
+import { CRIME_CATEGORIES, OTHER_ANGLE, STORY_ANGLES, TOPIC_CATEGORIES, isTopicTagEnabled, type TopicCategory } from "./taxonomy";
+import { BEHAVIORS, NONE_VALUE, OTHER_ANGLES, dropImplied, vocabularyFor, type VocabEntry } from "./vocabulary";
 
-// qwen2.5 (3b and 7b) kept tagging girlfriends as wives and inventing drugs; qwen3.5:9b
-// follows the rules below and answers in ~4 s per video on a 12 GB GPU (thinking off).
+// qwen3.5:9b with thinking off answers in ~2 s per video (title + thumbnail + caption excerpt) on a 12 GB GPU.
+// Measured on 6 test sets (tester report, Dec 2026): the 9B model copies examples, invents names and
+// mixes up similar list values, so every answer is checked by the code below.
 export const TOPIC_MODEL = process.env.TOPIC_OLLAMA_MODEL || "qwen3.5:9b";
 export const OLLAMA_URL = (process.env.OLLAMA_BASE_URL || process.env.OLLAMA_HOST || "http://localhost:11434").replace(/\/$/, "");
 
-const FIELDS: Record<TopicCategory, string> = { LOCATION: "locations", SUBJECT: "subjects", CONFLICT: "conflicts" };
-
 export type TopicTags = Record<TopicCategory, string[]>;
+export type TopicFamily = "CRIME" | "OTHER";
+export type VideoInput = {
+  title: string;
+  channel: string;
+  category: string;
+  family: TopicFamily;
+  caption?: string | null;
+  image?: Buffer | null;
+};
+export type VideoTopics = { tags: TopicTags; detail: string };
 
 export class OllamaUnavailableError extends Error {}
 
-function schema() {
-  const properties = Object.fromEntries(TOPIC_CATEGORIES.map(category => [FIELDS[category.key], {
-    type: "array", maxItems: category.max, items: { type: "string", enum: activeTopicTags(category.key).map(tag => tag.key) },
-  }]));
-  // A one-sentence story summary first grounds the small model before it picks tags
-  // (without it qwen2.5:3b tends to pick whatever tag is listed first).
-  return { type: "object", properties: { story: { type: "string" }, ...properties }, required: ["story", ...Object.values(FIELDS)] };
+/** Titles about police or crime: decides the crime family next to the AI's channel category. */
+export const CRIME_KEYWORDS = /\b(cops?|police|officers?|deputy|deputies|sheriff|troopers?|arrest(ed|s)?|cuffed|jail(ed)?|prison|busted|caught|suspects?|criminals?|felon|warrant|911|bodycam|body cam|dashcam|interrogat\w*|detectives?|fbi|swat|karens?|killers?|murder\w*|kill(s|ed)?|shoplift\w*|steal\w*|stole|thie(f|ves)|robber\w*|dui|drunk|court(room)?|judge|sentenced|scam\w*|fraud|predator)\b/i;
+
+// Words that name a role, not a person (for isGenericTitle: a title with none of them says little).
+const ROLE_LIST = "ex|wife|wives|husband|girlfriend|boyfriend|partner|spouse|lover|mistress|karen|teen|kid|child|children|bab(y|ies)|mom|dad|mother|father|son|daughter|sister|brother|parent|famil(y|ies)|couple|guest|suspect|thief|thieves|cop|police|victim|neighbou?r|nurse|inmate|pilot|juvenile|minor|gang|group|friend|grandma|grandpa|senior|elderly|homeless|nanny|celebrity|influencer|cheat|vigilante|fan|mob|crowd|patient|coach|athlete|animal|dog|cat|bear|shark|people|person|crew|staff|employee|student|tenant|resident|official|deput(y|ies)|sheriff|detective|agent|soldier|stranger|bull(y|ies)|bride|groom|teacher|doctor|principal|boss|ceo|heir|king|queen|prince|princess|alien|robot|zombie|monster|human|you|thug|creep|psycho|maniac|addict|junkie|bigot|pervert|witness|hero|guard|twin|duo|trio|pair|team|host|priest|pastor|nun|cult|ghost|demon|troll|punk|brat|chef|maid|clown|captain|marine|vet|veteran|predator|attendant|passenger|customer|diner|shopper|motorist|cyclist|biker|tourist|visitor|squatter|toddler|infant|youth|adult|stepdad|stepmom|law|unknown";
+const ROLE_WORD = new RegExp(`^(\\w*(er|or|ist|ian|ant|ent|man|men|woman|women|boy|girl|guy|lady|ladies)s?|(${ROLE_LIST})(s|es)?)$`, "i");
+// Common words that end like a role but name nobody (for isGenericTitle).
+const NOT_ROLE = /^(never|ever|other|after|over|under|later|better|whatever|forever|together|another|either|neither|rather|whether|before|first|most|almost|recent|moment|silent|current|different|important|instant|giant|water|power|order|matter|number|paper|weather|corner|color|horror|error|mirror|door|floor|terror|pent|went|sent|spent|meant|want|cant|wont|dont)$/i;
+
+// Titles that state the act outright: the code picks the Story Angle, the model only fills in the rest.
+const TITLE_ANGLES: [string, RegExp][] = [
+  ["Refuses to Pay", /\b(dine[- ]and[- ]dash|dash(es|ed)? (out|on the bill)|refuse(s|d)? to pay|without paying|(don'?t|doesn'?t|do not|does not) (have|want) to pay|skip(s|ped)? the bill|won'?t pay)\b/i],
+  ["Refuses to Leave", /\b(refuse(s|d)? to (leave|vacate|check out|get off|exit)|won'?t leave|can'?t be kicked out|refuse(s|d)? to move)\b/i],
+  ["Resists Arrest", /\bresist(s|ed|ing)? arrest\b/i],
+  ["Flees From Police", /\b(flee(s|ing)?|fled|outrun\w*|runs? from (the )?(cops|police))\b/i],
+  ["Acts Above the Law", /\b(above the law|do you know who i am)\b/i],
+];
+
+export function titleAngles(title: string) {
+  return TITLE_ANGLES.filter(([, pattern]) => pattern.test(title)).map(([angle]) => angle);
 }
 
-export function tagList(category: TopicCategory) {
-  return activeTopicTags(category).map(tag => `- ${tag.key}: ${tag.hint}`).join("\n");
+// Titles that name the crime: used when the model gives no topic, and to fix store theft the model calls fraud.
+const SHOPLIFT = /\b(shoplift\w*|self[- ]checkout|steal(s|ing)? (from|at) (a |the )?(store|stores|walmart|target|mall|shop)|walk(s|ed)? out with (stolen|unpaid))\b/i;
+const TITLE_TOPICS: [string, RegExp][] = [
+  ["Shoplifting", SHOPLIFT],
+  ["DUI Stop", /\b(dui|dwi|drunk(en)? driv\w*|driving (drunk|high|impaired))\b/i],
+  ["Predator Sting", /\b(predators?|lure(s|d)? (a )?(child|teen|minor))\b/i],
+  ["Sovereign Citizen Stop", /\bsovereign citizens?\b/i],
+  ["Fraud and Scam", /\b(scam\w*|fraud\w*|fake (checks?|money|cash)|con artists?|counterfeit|embezzl\w*)\b/i],
+  ["Ex-Partner Harassment", /\b(ex|exes|ex-\w+)\b.*\b(stalk\w*|obsess\w*|can'?t accept|won'?t accept|won'?t let go)\b/i],
+];
+
+function crimeTopic(title: string, fromModel: string | undefined) {
+  if (SHOPLIFT.test(title) && (!fromModel || ["Fraud and Scam", "Store Incident", "Employee Theft", "Police Encounter"].includes(fromModel))) return "Shoplifting";
+  return fromModel ?? TITLE_TOPICS.find(([, pattern]) => pattern.test(title))?.[0];
 }
 
-export function buildTopicPrompt(input: { title: string; text: string; source: "CAPTION" | "TITLE" }) {
-  return `You label YouTube videos for a content-research database (neutral archival indexing of already-published videos).
-Pick tags ONLY from the allowed lists, most important first. Use an empty list when nothing clearly applies.
+const strings = (value: unknown) => (Array.isArray(value) ? value : value ? [value] : [])
+  .filter((item): item is string => typeof item === "string").map(item => item.trim()).filter(Boolean);
+const unique = (list: string[]) => list.filter((item, index) => list.indexOf(item) === index);
 
-RULES
-1. The TITLE is the main source of truth. The ${input.source === "CAPTION" ? "transcript is only the first minutes of a long compilation" : "description is short"}, so use it to confirm details, never to override the title.
-2. subjects = WHO the offender is (the person causing the trouble, usually the plural noun in the title:
-   "Dumb Customers", "Karens", "Psycho Wives", "VIP Passengers"). Never the victim, never the police.
-   - "Karens" / entitled behaviour -> karen_entitled
-   - customers or guests of a restaurant, salon, shop, hotel, club, casino, cinema or theme park -> customer
-     (a family or a group of friends who eat and leave without paying are still customer)
-   - airport, plane, bus, train or taxi riders -> passenger
-   - fired or former workers -> former_employee; current workers -> employee
-   - "wives" -> wife, "husbands" -> husband, "girlfriends" -> girlfriend, "boyfriends" -> boyfriend,
-     "ex" / "ex-girlfriends" / "ex-wives" -> ex_partner. Use the exact word: never wife for a girlfriend.
-   - add drunk_person only when being drunk is central to the story.
-   Pick the 1-2 tags that best describe the offender.
-3. conflicts: tag only what the title or text explicitly shows happening.
-   - drugs ONLY if drugs are explicitly named (drugs, cocaine, meth, weed, pills, overdose) AND found, used or sold. Otherwise never.
-   - dui ONLY if drunk driving, a sobriety test or driving under the influence is explicitly described.
-   - not paying for food, a service (nails, hair, tattoo), a taxi fare, a hotel or any bill -> dine_and_dash,
-     NOT theft_shoplifting. theft_shoplifting is only for taking goods or property.
-   - An officer asking "have you been drinking or taking anything?" is NOT drugs and NOT dui; a passing mention of a park is NOT park.
-4. Police appear in most videos: never add a subject or conflict just because police are involved.
-5. Usually 1-2 tags per category; a third only when clearly central. Never guess beyond the text.
-
-First write "story": one short sentence saying where the main events happen, who the offender is, who the victim is and what happens. Then pick tags that match that sentence.
-
-locations (max 3) — where the main events happen:
-${tagList("LOCATION")}
-
-subjects (max 2) — who the offender is:
-${tagList("SUBJECT")}
-
-conflicts (max 3) — the main conflict / action of the story:
-${tagList("CONFLICT")}
-
-Video title: ${input.title}
-${input.source === "CAPTION" ? "Transcript (first minutes only)" : "Description"}:
-${input.text}`;
+/** The values the model may pick for one video, admin-deleted tags left out. */
+function choices(category: string) {
+  const vocab = vocabularyFor(category);
+  const active = (list: VocabEntry[]) => list.filter(item => isTopicTagEnabled(item.key));
+  return {
+    crime: vocab.crime,
+    topics: active(vocab.topics),
+    characters: active(vocab.characters),
+    behaviors: active(BEHAVIORS),
+    angles: active(vocab.crime ? STORY_ANGLES : OTHER_ANGLES),
+  };
 }
 
-export function normalizeTopicTags(raw: unknown): TopicTags {
+/** Code checks on the model's answer: only listed values, the title decides obvious crime angles. */
+export function cleanVideoTopics(raw: unknown, input: VideoInput): VideoTopics {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-  return Object.fromEntries(TOPIC_CATEGORIES.map(category => {
-    const allowed = new Set(activeTopicTags(category.key).map(tag => tag.key));
-    const list = Array.isArray(value[FIELDS[category.key]]) ? value[FIELDS[category.key]] as unknown[] : [];
-    const picked = [...new Set(list.filter((tag): tag is string => typeof tag === "string" && allowed.has(tag)))];
-    return [category.key, picked.slice(0, category.max)];
-  })) as TopicTags;
-}
+  const max = Object.fromEntries(TOPIC_CATEGORIES.map(category => [category.key, category.max])) as Record<TopicCategory, number>;
+  const allowed = choices(input.category);
+  const pick = (field: unknown, list: VocabEntry[], limit: number) => {
+    const keys = new Set(list.map(item => item.key));
+    return unique(strings(field).filter(item => item !== NONE_VALUE && keys.has(item))).slice(0, limit);
+  };
 
-// Tags the model likes to invent: each is kept only when its words really appear in the title or
-// text, `min` times or more (a single booking-room sign saying "weapons or drugs" is not a drug case).
-const EVIDENCE: Partial<Record<TopicCategory, Record<string, { words: RegExp; min: number }>>> = {
-  SUBJECT: {
-    wife: { words: /\b(wife|wives)/gi, min: 1 },
-    husband: { words: /\bhusband/gi, min: 1 },
-    girlfriend: { words: /\b(girlfriend|gf|fiancee)/gi, min: 1 },
-    boyfriend: { words: /\b(boyfriend|bf|fiance)\b/gi, min: 1 },
-    ex_partner: { words: /\b(ex|ex-\w+|exes|former (wife|husband|girlfriend|boyfriend))\b/gi, min: 1 },
-    drunk_person: { words: /\b(drunk|intoxicated|wasted|under the influence|been drinking|too much to drink)/gi, min: 2 },
-    // The model reads police uniforms as "staff"; an employee needs a work word in the title or scene.
-    employee: { words: /\b(employees?|workers?|cashiers?|staff|clerks?|managers?|nurses?|waitress|waiters?|bartenders?|fired|uniformed (store|shop))\b/gi, min: 1 },
-    // Guessed from a face or a car in the thumbnail unless the place or the word is there.
-    passenger: { words: /\b(passengers?|plane|flights?|airports?|airlines?|bus|train|subway|taxi|cab|uber|lyft|rideshare|cruise|travell?ers?|flyers?)\b/gi, min: 1 },
-    customer: { words: /\b(customers?|guests?|shoppers?|diners?|stores?|shops?|restaurants?|cafe|bar|hotel|motel|salon|mall|walmart|target|mcdonald'?s|checkout|cashier|counter|ordered|buying|bought|bill)\b/gi, min: 1 },
-    teen_minor: { words: /\b(teens?|teenagers?|minors?|juveniles?|high school|kids?|\d+[- ]year[- ]olds?)\b/gi, min: 1 },
-    elderly: { words: /\b(elderly|old (man|woman|lady|men|women)|grand(ma|pa|mother|father)s?|seniors?|retire\w*|[6-9]\d[- ]year[- ]olds?)\b/gi, min: 1 },
-  },
-  CONFLICT: {
-    drugs: { words: /\b(drugs?|cocaine|meth|heroin|fentanyl|weed|marijuana|pills|overdos)/gi, min: 2 },
-    dui: { words: /\b(dui|dwi|drunk|sobriety|intoxicated|under the influence|breathalyzer)/gi, min: 2 },
-    dine_and_dash: { words: /\b(pay|paid|bill|check|tab|dine and dash|dash)/gi, min: 2 },
-    // "10 Craziest Moments Caught on Dashcam" is not a fatal crash.
-    fatal_crash: { words: /\b(fatal|deadly|killed|kills|died|dies|death|dead)\b/gi, min: 1 },
-  },
-};
-
-// Partner/spouse subjects as they are written in titles ("Ex Wives" is one ex_partner, not a wife).
-const PARTNER_WORDS: [string, RegExp][] = [
-  ["ex_partner", /\b(ex|ex-\w+|exes)\b(\s+(wives|wife|husbands?|girlfriends?|boyfriends?))?/i],
-  ["wife", /\b(wife|wives)\b/i],
-  ["husband", /\bhusbands?\b/i],
-  ["girlfriend", /\bgirlfriends?\b/i],
-  ["boyfriend", /\bboyfriends?\b/i],
-];
-
-// "Husband Beater", "Wife Killer": the partner named before these words is the victim.
-const VICTIM_SUFFIX = /^\s+(beaters?|abusers?|killers?|batterers?|slayers?)\b/i;
-// "Executes His Wife", "Woman With Child": a possessive or preposition right before a person names the victim.
-const VICTIM_PREFIX = /\b(his|her|their|my|your|with|for|from|of|to|on|at|slaughtered|murdered|dead|missing|injured|kidnapped|pregnant)\s+$/i;
-// "Dad Discovers Son-in-Law Just Killed…": whoever discovers or finds out is not the offender.
-const DISCOVER_VERB = /\b(discover(s|ed)?|finds?( out)?|found( out)?|learns?|learned|had no idea|walks? in on|catch(es)?)\b/i;
-// What the offender does to the victim: people named after the first of these verbs are victims
-// ("2 Sisters Beat Up Boyfriend", "Unhinged Daughter Attacks Mom").
-const ACTION_VERB = /\b(attack(s|ed|ing)?|punch(es|ed|ing)?|slap(s|ped|ping)?|kick(s|ed|ing)?|beat(s|ing)?|stab(s|bed|bing)?|shoot(s|ing)?|kill(s|ed|ing)?|murder(s|ed|ing)?|execut(es|ed|ing)|abus(es|ed|ing)|assault(s|ed|ing)?|chok(es|ed|ing)|strangl(es|ed|ing)|threaten(s|ed|ing)?|harass(es|ed|ing)?|rob(s|bed|bing)?|scam(s|med|ming)?|ram(s|med|ming)?|spits? on|mistreat\w*|abduct\w*|kidnap\w*|terroriz\w*|bull(y|ies|ied|ying)|confront(s|ed|ing)?|hits?|tases?|tased|sues?|sued)\b/i;
-
-function firstActionAt(title: string) {
-  return ACTION_VERB.exec(title)?.index ?? Infinity;
-}
-
-/**
- * Partner roles in a title. In "Wives Snap Over Husbands" the partner named first is the offender;
- * in "Cops Rescue Boyfriends From Psycho Girlfriends" the offender comes after "from".
- */
-export function titlePartners(title: string) {
-  const rescue = /\b(save[sd]?|rescue[sd]?|protect(s|ed)?|defend(s|ed)?)\b.*?\bfrom\b/i.exec(title);
-  const offset = rescue ? rescue.index + rescue[0].length : 0;
-  const action = rescue ? Infinity : firstActionAt(title);
-  const matches = PARTNER_WORDS.flatMap(([tag, words]) => [...title.matchAll(new RegExp(words.source, "gi"))].map(match => ({
-    tag, at: match.index, victim: match.index < offset || match.index > action
-      || VICTIM_SUFFIX.test(title.slice(match.index + match[0].length)) || VICTIM_PREFIX.test(title.slice(0, match.index)),
-  })));
-  // "Husband Beater ... Slapping Husband": once a partner is named as the victim, every mention of it is.
-  const victims = new Set(matches.filter(match => match.victim).map(match => match.tag));
-  let first: { tag: string; at: number } | null = null;
-  for (const match of matches) {
-    if (!victims.has(match.tag) && (!first || match.at < first.at)) first = match;
+  let angle = pick(value.story_angle, allowed.angles, 2);
+  let topic = pick(value.primary_topic, allowed.topics, max.TOPIC);
+  if (allowed.crime) {
+    angle = unique([...titleAngles(input.title).filter(isTopicTagEnabled), ...angle]);
+    const fixed = crimeTopic(input.title, topic[0]);
+    topic = fixed && isTopicTagEnabled(fixed) ? [fixed] : [];
   }
-  return { offender: first?.tag ?? null, victims };
+
+  // Tags that only repeat another tag of the video are dropped before the caps.
+  const kept = dropImplied([
+    ...topic.map(tag => ({ category: "TOPIC", tag })),
+    ...pick(value.main_character, allowed.characters, 3).map(tag => ({ category: "CHARACTER", tag })),
+    ...pick(value.main_behavior, allowed.behaviors, 4).map(tag => ({ category: "BEHAVIOR", tag })),
+    ...angle.map(tag => ({ category: "ANGLE", tag })),
+  ]);
+  const of = (category: TopicCategory) => kept.filter(item => item.category === category).map(item => item.tag).slice(0, max[category]);
+
+  return {
+    tags: {
+      CATEGORY: [input.category],
+      TOPIC: of("TOPIC"),
+      CHARACTER: of("CHARACTER"),
+      BEHAVIOR: of("BEHAVIOR"),
+      ANGLE: of("ANGLE"),
+    },
+    detail: typeof value.angle_detail === "string" ? value.angle_detail.trim().slice(0, 200) : "",
+  };
 }
 
-export function titleOffender(title: string) {
-  return titlePartners(title).offender;
+const listing = (list: VocabEntry[]) => list.map(item => `   * ${item.key}${item.hint ? `: ${item.hint}` : ""}`).join("\n");
+
+export function buildVideoSystemPrompt(category: string) {
+  const { crime, topics, characters, behaviors, angles } = choices(category);
+  return `ROLE
+You are a professional YouTube Content Analyst specializing in video classification, niche research, and content performance analysis.
+OBJECTIVE
+Analyze each YouTube video and tag it from FIXED LISTS, so videos can later be grouped by topic, character, behavior and story pattern and compared by views. Every value must be copied exactly from its list; use "${NONE_VALUE}" when nothing fits.
+CLASSIFICATION FRAMEWORK
+1. Main Category - already decided for the whole channel and given with the video. Do not output it.
+2. Primary Topic - the ONE ${crime ? "incident type" : "subject"} the video is about. Pick the most specific value:
+${listing(topics)}
+3. Main Character - ${crime
+    ? `WHO the person behind the incident is (the offender, the wrongdoer) - their identity, not their crime (the crime is the Primary Topic). Titles often describe what the POLICE did ("Cops Rescue Boyfriends From Psycho Ex-Girlfriends"): the main character is still the wrongdoer (Ex-Partner), never the officers or the victim. Prefer the role the title names (Passenger, Driver, Customer, Ex-Partner, Teenager) over Man. Pick 1, or 2 only when two wrongdoers are equally central; [] when nobody did wrong:`
+    : `who or what the video is mainly about. Pick 1, or 2 only when two are equally central; [] when there is none (pure facts):`}
+${listing(characters)}
+4. Main Behavior - at most 2 traits that STAND OUT in how the main character${crime ? " (not the police, not the victim)" : ""} acts. Do not tag what every such video has (most suspects lie and argue); tag a trait only when the video is about it. [] if nothing stands out or no one acts (explainers, advice):
+${listing(behaviors)}
+5. Story Angle - ${crime ? "what the MAIN CHARACTER does that makes the video interesting" : "the story pattern or hook that makes the video interesting"}. Pick 1-2, the most specific first:
+${listing([...angles, { key: OTHER_ANGLE, hint: crime ? "none of the above fits, or there is no conflict (rescue, accident, positive story)" : "none of the above fits" }])}
+   Also write "angle_detail": one short phrase (3-8 words) describing what actually happens in THIS video.
+CLASSIFICATION RULES
+1. Use the title, thumbnail and transcript; the transcript wins when they disagree. Never invent details.
+2. Every tag must add something: never repeat in one field what another already says (Primary Topic "Predator Sting" needs no "Predatory" behavior; "Fortnite" needs no "Gamer").
+3. Main Behavior is HOW the person acts; Story Angle is WHAT happens.
+4. Prioritize accuracy over the number of tags; fewer, sharper tags are better.
+OUTPUT
+You receive ONE video at a time. Answer JSON only:
+{"primary_topic": "...", "main_character": ["..."], "main_behavior": ["..."], "story_angle": ["..."], "angle_detail": "..."}`;
 }
 
-// `relaxed` needs a single mention: thumbnail tagging only has the title and the model's own scene description.
-export function dropUnsupportedTags(tags: TopicTags, input: { title: string; text: string }, { relaxed = false } = {}): TopicTags {
-  const haystack = `${input.title}\n${input.text}`;
-  const mentions = (words: RegExp) => haystack.match(words)?.length ?? 0;
-  const { offender, victims } = titlePartners(input.title);
-  return Object.fromEntries(Object.entries(tags).map(([category, list]) => {
-    const rules = EVIDENCE[category as TopicCategory] ?? {};
-    let kept = list.filter(tag => !rules[tag] || mentions(rules[tag].words) >= (relaxed ? 1 : rules[tag].min));
-    if (category === "SUBJECT") {
-      // A partner the title only names as the victim is never the offender.
-      kept = kept.filter(tag => !victims.has(tag) || tag === offender);
-      // When the title names a partner as the offender, that partner is the only partner-type subject.
-      if (offender) {
-        kept = kept.filter(tag => !PARTNER_WORDS.some(([partner]) => partner === tag) || tag === offender);
-        if (!kept.includes(offender)) kept = [offender, ...kept].slice(0, 2);
-      }
-    }
-    return [category, kept];
-  })) as TopicTags;
+function videoSchema(category: string) {
+  const { topics, characters, behaviors, angles } = choices(category);
+  const oneOf = (list: VocabEntry[]) => ({ type: "string", enum: [...list.map(item => item.key), NONE_VALUE] });
+  return {
+    type: "object",
+    properties: {
+      primary_topic: oneOf(topics),
+      main_character: { type: "array", items: oneOf(characters) },
+      main_behavior: { type: "array", items: oneOf(behaviors) },
+      story_angle: { type: "array", items: oneOf(angles) },
+      angle_detail: { type: "string" },
+    },
+    required: ["primary_topic", "main_character", "main_behavior", "story_angle", "angle_detail"],
+  };
 }
 
-// Formulaic titles name the crime outright ("Killer", "Drug Bust", "Punches", "Scam"); the model
-// still skips some of them, so these are added from the title itself.
-const TITLE_CONFLICTS: [string, RegExp][] = [
-  ["fatal_crash", /\b(fatal (crash|accident|wreck)|deadly (crash|accident)|killed an? (pedestrian|cyclist|biker)|hit[- ]and[- ]run)\b/i],
-  ["murder", /\b(kill(s|ed|er|ers|ing)?|murder\w*|slaughter\w*|homicide|execut(es|ed|ing) (his|her|their))\b/i],
-  ["drugs", /\b(drugs?|cocaine|meth|fentanyl|heroin|narcotics?)\b/i],
-  ["theft_shoplifting", /\b(steal(s|ing)?|stole|stolen|thief|thieves|shoplift\w*|theft)\b/i],
-  ["fraud_scam", /\b(scam\w*|fraud\w*|con artists?|counterfeit|fake (ids?|checks?|money|cash|badges?)|embezzl\w*|impersonat\w*|forg(ed|ery|ing)|got away with \$)/i],
-  ["assault_fight", /\b(punch\w*|attack\w*|slap\w*|assault\w*|brawl\w*|beat(s|ing|er|ers)?|kick(s|ed|ing)?(?!\s+(out|off))|headbutt\w*|fist ?fight\w*)\b/i],
-  ["shooting_weapon", /\b(guns?|gunpoint|shoot\w*|shot|knife|stab\w*|armed)\b/i],
-  ["police_chase", /\b(chase|pursuit|flee(s|ing)?|fled|outrun\w*|runs? from (the )?(cops|police))\b/i],
-  ["dui", /\b(dui|dwi|drunk(en)? driv\w*|drunk (crash|wreck))\b/i],
-  ["sexual_offense", /\b(predators?|sex offenders?|hidden camera|voyeur\w*|molest\w*|rap(e|ed|ist|ists))\b/i],
-  ["arson", /\b(arson\w*|sets? .{0,30}on fire|set fire|burn(s|ed)? down)\b/i],
-  ["child_abuse_neglect", /\b(child abuse|(mistreat\w*|neglect\w*|abus(es|ed|ing)|starv\w*) (his|her|their|a|the) (kids?|child(ren)?|bab(y|ies)|sons?|daughters?|toddlers?))\b/i],
-  ["kidnapping", /\b(abduct\w*|kidnap\w*)\b/i],
-  ["resisting_arrest", /\b(resist(s|ed|ing)? arrest|avoid(s|ed|ing)? arrest|rams? (police|cops?|patrol)|rammed (police|cops?|patrol))\b/i],
-  ["dine_and_dash", /\b(dine[- ]and[- ]dash|eat and run|refuse(s|d)? to pay|ignore the bill|skip(s|ped)? the bill)\b/i],
-  ["sovereign_citizen", /\bsovereign citizens?\b/i],
-  ["hate_racism", /\b(racist\w*|racism|hate crime|racial slurs?)\b/i],
-  ["trespassing", /\b(trespass\w*|squatters?|refuse(s|d)? to (leave|vacate))\b/i],
-];
-// Subjects only count near the start of the title, where the offender is named
-// ("Abusive Woman Punches Publix Employee": the employee is the victim).
-const TITLE_SUBJECTS: [string, RegExp][] = [
-  ["karen_entitled", /\b(karens?|entitled|spoiled|privileged|brat(s|ty)?)\b/i],
-  ["thief", /\b(thie(f|ves)|shoplifters?|robbers?|burglars?)\b/i],
-  ["scammer", /\b(scammers?|con artists?|fraudsters?)\b/i],
-  ["killer", /\b(killers?|murderers?)\b/i],
-  ["drug_dealer", /\b(drug dealers?|dealers?|traffickers?|smugglers?)\b/i],
-  ["passenger", /\b(passengers?|travell?ers?|flyers?)\b/i],
-  ["driver", /\b(drivers?|motorists?|bikers?)\b/i],
-  ["former_employee", /\b(fired|ex-employees?|former employees?)\b/i],
-  ["employee", /\b(employees?|workers?|cashiers?)\b/i],
-  ["customer", /\b(customers?|guests?|shoppers?|diners?|moviegoers?|visitors?)\b/i],
-  ["drunk_person", /\b(drunk(en)?|intoxicated|wasted)\b/i],
-  ["student", /\b(college students?|students?)\b/i],
-  ["teen_minor", /\b(teens?|teenagers?|(1[0-7]|[5-9])[- ]year[- ]olds?)\b/i],
-  ["elderly", /\b(elderly|grandmas?|grandpas?|seniors?)\b/i],
-  ["parent", /\b(moms?|mothers?|dads?|fathers?|parents?|step(mom|dad|mother|father)s?)\b/i],
-  ["child", /\b(sons?|daughters?|step(son|daughter)s?|child(ren)?)\b(?!-in-law)/i],
-  ["neighbor", /\bneighbou?rs?\b/i],
-  ["tenant", /\b(squatters?|tenants?)\b/i],
-  ["relative", /\b(\w+-in-laws?|sisters?|brothers?|cousins?|aunts?|uncles?|nephews?|nieces?)\b/i],
-];
-const SUBJECT_WORDS = 4;
-// "Her 16-Year-Old Son Is A Killer": the words before "is a killer" name the offender.
-const PREDICATE = /\b(is|was|are|were)\s+(an?\s+|the\s+)?(\w+\s+)?(killers?|murderers?|thie(f|ves)|scammers?|predators?|drug dealers?)\b/i;
+const CAPTION_CHARS = 2000;
 
-/** The part of the title that names the offender, and whether possessives there still count. */
-function offenderWindow(title: string) {
-  const predicate = PREDICATE.exec(title);
-  if (predicate) {
-    const before = title.slice(0, predicate.index).trim().split(/\s+/).slice(-3).join(" ");
-    return { text: `${before} ${predicate[0]}`, strict: false };
-  }
-  // Skip a leading quote ("“You Can't Touch Me!” — Entitled Teen…"), "When", "Cops Give", "Police Rescue"...
-  const lead = title
-    .replace(/^\s*["“'][^"”]*["”]\s*[—–:,|-]*\s*/, "")
-    .replace(/^\s*(when\s+)?((cops|police|officers?|deputies|troopers?)\s+\w+\s+)?/i, "")
-    .replace(new RegExp(`^(\\S+\\s+){0,2}?${DISCOVER_VERB.source}\\s+`, "i"), "");
-  const cut = firstActionAt(lead);
-  return { text: lead.slice(0, cut === Infinity ? undefined : cut).split(/\s+/).slice(0, SUBJECT_WORDS).join(" "), strict: true };
-}
-
-/** Tags stated in the title itself, offender candidates first. */
-export function titleKeywordTags(title: string): TopicTags {
-  const conflicts: string[] = [];
-  for (const [tag, words] of TITLE_CONFLICTS) {
-    if (tag === "murder" && conflicts.includes("fatal_crash")) continue;
-    if (words.test(title)) conflicts.push(tag);
-  }
-  const head = offenderWindow(title);
-  const subjects = TITLE_SUBJECTS.filter(([, words]) => [...head.text.matchAll(new RegExp(words.source, "gi"))]
-    .some(match => !head.strict || !VICTIM_PREFIX.test(head.text.slice(0, match.index)))).map(([tag]) => tag);
-  // "Fired Employees" are former employees, not current ones.
-  const subject = subjects.includes("former_employee") ? subjects.filter(tag => tag !== "employee") : subjects;
-  return { LOCATION: [], SUBJECT: subject, CONFLICT: conflicts };
-}
-
-/**
- * A title that names neither an offender nor an act ("Camera Captures What No One Was Supposed To See",
- * "Police Immediately Knew Something Wasn't Right"): thumbnails say little about these, the caption does.
- */
-export function isGenericTitle(title: string) {
-  const tags = titleKeywordTags(title);
-  return !tags.SUBJECT.length && !tags.CONFLICT.length && !titlePartners(title).offender;
-}
-
-/** Title-stated tags first, then the model's, capped per category. */
-export function withTitleTags(tags: TopicTags, title: string): TopicTags {
-  const fromTitle = titleKeywordTags(title);
-  const victims = new Set(titlePartners(title).victims);
-  // A subject word the title only uses after the offender ("...Punches Publix Employee") names the victim.
-  for (const [tag, words] of TITLE_SUBJECTS) if (words.test(title) && !fromTitle.SUBJECT.includes(tag)) victims.add(tag);
-  return Object.fromEntries(TOPIC_CATEGORIES.map(category => {
-    let merged = [...new Set([...fromTitle[category.key], ...tags[category.key]])].filter(isTopicTagEnabled);
-    if (category.key === "SUBJECT") merged = merged.filter(tag => !victims.has(tag));
-    // A deadly crash is not a murder.
-    if (category.key === "CONFLICT" && merged.includes("fatal_crash")) merged = merged.filter(tag => tag !== "murder");
-    return [category.key, merged.slice(0, category.max)];
-  })) as TopicTags;
-}
-
-export async function classifyTopics(input: { title: string; text: string; source: "CAPTION" | "TITLE" }): Promise<TopicTags> {
+export async function ollamaChat(body: Record<string, unknown>): Promise<string> {
   let response: Response;
   try {
     response = await fetch(`${OLLAMA_URL}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: AbortSignal.timeout(180000),
-      body: JSON.stringify({
-        model: TOPIC_MODEL,
-        stream: false,
-        // Reasoning mode multiplies the time per video and is not needed for picking tags.
-        think: false,
-        format: schema(),
-        keep_alive: "30m",
-        messages: [{ role: "user", content: buildTopicPrompt(input) }],
-        options: { temperature: 0.1, num_ctx: 8192, num_predict: 300 },
-      }),
+      // Reasoning mode multiplies the time per video and is not needed for picking tags.
+      body: JSON.stringify({ model: TOPIC_MODEL, stream: false, think: false, keep_alive: "30m", ...body }),
     });
   } catch (error) {
     throw new OllamaUnavailableError(`Không kết nối được Ollama tại ${OLLAMA_URL}: ${(error as Error).message}`);
@@ -302,10 +182,45 @@ export async function classifyTopics(input: { title: string; text: string; sourc
     if (response.status === 404) throw new OllamaUnavailableError(`Ollama chưa có model ${TOPIC_MODEL}. Chạy: ollama pull ${TOPIC_MODEL}`);
     throw new Error(`Ollama lỗi ${response.status}: ${detail}`);
   }
-  const body = await response.json() as { message?: { content?: string } };
+  const parsed = await response.json() as { message?: { content?: string } };
+  return parsed.message?.content || "{}";
+}
+
+/** One video per call: title, thumbnail and (when stored) the start of its transcript. */
+export async function classifyVideo(input: VideoInput): Promise<VideoTopics> {
+  const caption = input.caption ? input.caption.slice(0, CAPTION_CHARS) : null;
+  const user = `Channel: ${input.channel}
+Main Category (channel): ${input.category}
+Video Title: ${input.title}
+${caption ? `Transcript excerpt:\n${caption}` : "Transcript: not available"}`;
+  const content = await ollamaChat({
+    format: videoSchema(input.category),
+    options: { temperature: 0.1, num_ctx: 12288, num_predict: 300 },
+    messages: [
+      { role: "system", content: buildVideoSystemPrompt(input.category) },
+      { role: "user", content: user, ...(input.image ? { images: [input.image.toString("base64")] } : {}) },
+    ],
+  });
+  let raw: unknown;
   try {
-    return withTitleTags(dropUnsupportedTags(normalizeTopicTags(JSON.parse(body.message?.content || "{}")), input), input.title);
+    raw = JSON.parse(content);
   } catch {
     throw new Error("AI trả kết quả không phải JSON hợp lệ.");
   }
+  return cleanVideoTopics(raw, { ...input, caption });
+}
+
+/** Crime-family title that names neither a person nor an act: the caption says more than the thumbnail. */
+export function isGenericTitle(title: string) {
+  const words = title.split(/[\s-]+/).map(word => word.replace(/[^\w]/g, "")).filter(Boolean);
+  return !CRIME_KEYWORDS.test(title) && !words.some(word => ROLE_WORD.test(word) && !NOT_ROLE.test(word));
+}
+
+// Narrower than CRIME_KEYWORDS ("Killer Whale", "Caught on Camera" are not police videos).
+const POLICE_TITLE = /\b(cops?|police|officers?|deputy|deputies|sheriff|troopers?|arrest(ed|s|ing)?|bodycam|body cam|dashcam|911|interrogat\w*|detectives?|fbi|swat|shoplift\w*|dui|karens?)\b/i;
+
+/** The Main Category used for one video: crime-like titles in a non-crime channel still get the bodycam prompt. */
+export function videoCategory(channel: { category: string; family: TopicFamily }, title: string): { category: string; family: TopicFamily } {
+  if (channel.family === "OTHER" && POLICE_TITLE.test(title)) return { category: "Police / Bodycam", family: "CRIME" };
+  return { category: channel.category, family: CRIME_CATEGORIES.has(channel.category) ? "CRIME" : channel.family };
 }

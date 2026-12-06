@@ -18,6 +18,8 @@ import { useState, useTransition, useMemo } from "react";
 import ActionMenu from "./ActionMenu";
 import ConfirmModal from "./ConfirmModal";
 import SelectMenu from "./SelectMenu";
+import { Bone } from "./Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
 
 interface Channel {
   id: string;
@@ -105,7 +107,12 @@ export default function CompareTable({
   }, [channels, sortKey, sortDir]);
 
   const hasHiddenChannels = channels.length > 8;
-  const visibleChannels = hasHiddenChannels && !showAllChannels ? sortedChannels.slice(0, 8) : sortedChannels;
+  // Expanded, the list still grows 30 rows at a time as the user scrolls.
+  const [expandedCount, setExpandedCount] = useState(30);
+  const visibleChannels = hasHiddenChannels && !showAllChannels ? sortedChannels.slice(0, 8) : sortedChannels.slice(0, expandedCount);
+  const moreRows = visibleChannels.length < sortedChannels.length && (showAllChannels || !hasHiddenChannels);
+  const mobileSentinel = useLoadMore<HTMLLIElement>(() => setExpandedCount(count => count + 30), moreRows);
+  const tableSentinel = useLoadMore<HTMLTableRowElement>(() => setExpandedCount(count => count + 30), moreRows);
 
   // Best performer in views30Days
   const best30Id = useMemo(() => {
@@ -312,6 +319,7 @@ export default function CompareTable({
               </li>
             );
           })}
+          {moreRows && <li ref={mobileSentinel} className="flex items-center gap-3 px-4 py-3" aria-hidden="true"><Bone className="h-9 w-9 rounded-full" /><Bone className="h-4 w-40" /></li>}
         </ul>
       </div>
 
@@ -441,6 +449,7 @@ export default function CompareTable({
                 </tr>
               );
             })}
+            {moreRows && <tr ref={tableSentinel} aria-hidden="true"><td colSpan={6} className="px-4 py-3"><div className="flex items-center gap-3"><Bone className="h-9 w-9 rounded-full" /><Bone className="h-4 w-48" /><Bone className="ml-auto h-4 w-20" /></div></td></tr>}
           </tbody>
         </table>
       </div>

@@ -3,10 +3,12 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, ChevronDown, Loader2, Search, Share2, Users, X } from "lucide-react";
+import { ArrowRight, ChevronDown, Search, Share2, Users, X } from "lucide-react";
 import { getAdminGroupOwners, getAdminGroups, type AdminGroupSort } from "@/app/actions/adminGroupActions";
 import { getGroupVisual } from "@/lib/groupTheme";
 import SelectMenu from "@/components/SelectMenu";
+import { Bone } from "@/components/Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
 
 type OwnersPage = Awaited<ReturnType<typeof getAdminGroupOwners>>;
 type GroupsPage = Awaited<ReturnType<typeof getAdminGroups>>;
@@ -147,6 +149,8 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
   const groupsData = groups?.data ?? null;
   const ownersData = owners?.data ?? null;
   const ownersLoading = owners?.key !== ownerQuery;
+  const ownersSentinel = useLoadMore(() => { void loadMoreOwners(); }, Boolean(ownersData?.hasMore) && !ownersMore && !ownersLoading);
+  const groupsSentinel = useLoadMore(() => { void loadMoreGroups(); }, Boolean(groupsData?.hasMore) && !groupsMore && !groupsLoading);
   const selectedOwner = groupsData?.owner ?? ownersData?.owners.find(owner => owner.id === ownerId) ?? null;
 
   function chooseOwner(id: string) {
@@ -190,11 +194,9 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
     <div className="mx-auto max-w-7xl space-y-5">
       <div>
         <h1 className="text-2xl font-extrabold tracking-tight text-[#20263A]">Tất cả nhóm so sánh</h1>
-        <p className="mt-1 text-sm text-[#667085]">
-          {ownersData
-            ? `${numberFormat.format(ownersData.totalGroups)} nhóm của ${numberFormat.format(ownersData.totalOwners)} người dùng. Mở một nhóm để xem ở chế độ chỉ xem.`
-            : "Đang tải…"}
-        </p>
+        {ownersData
+          ? <p className="mt-1 text-sm text-[#667085]">{numberFormat.format(ownersData.totalGroups)} nhóm · {numberFormat.format(ownersData.totalOwners)} người dùng</p>
+          : <Bone className="mt-2 h-4 w-48" />}
       </div>
 
       <div className="grid gap-5 lg:grid-cols-[300px_minmax(0,1fr)]">
@@ -227,12 +229,8 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
               {owners?.error && <p role="alert" className="px-2 py-3 text-sm text-rose-700">{owners.error}</p>}
               {ownersData?.owners.map(owner => ownerButton(owner))}
               {ownersData && !ownersData.owners.length && <p className="px-2 py-3 text-sm text-[#667085]">Không có người dùng phù hợp.</p>}
-              {ownersLoading && !ownersData && <p className="flex items-center gap-2 px-2 py-3 text-sm text-[#667085]"><Loader2 className="h-4 w-4 animate-spin" /> Đang tải…</p>}
-              {ownersData?.hasMore && (
-                <button type="button" onClick={loadMoreOwners} disabled={ownersMore} className="mt-1 flex w-full items-center justify-center gap-2 rounded-xl py-2 text-sm font-semibold text-[#7357FF] hover:bg-[#F5F2FF] disabled:opacity-60">
-                  {ownersMore && <Loader2 className="h-4 w-4 animate-spin" />} Xem thêm người dùng
-                </button>
-              )}
+              {((ownersLoading && !ownersData) || ownersMore) && <OwnerSkeleton rows={ownersData ? 3 : 8} />}
+              {ownersData?.hasMore && !ownersMore && <div ref={ownersSentinel} aria-hidden="true" className="h-px" />}
             </div>
           </div>
         </aside>
@@ -262,13 +260,8 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
           </div>
 
           <div className="flex min-h-10 flex-wrap items-center gap-2 px-4 py-2.5 text-sm text-[#667085]">
-            {groupsLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-            {groupsData && (
-              <span aria-live="polite">
-                {groupsData.total
-                  ? `Hiển thị ${numberFormat.format(groupsData.groups.length)}/${numberFormat.format(groupsData.total)} nhóm`
-                  : "Không có nhóm nào"}
-              </span>
+            {groupsLoading ? <Bone className="h-4 w-20" /> : groupsData && (
+              <span aria-live="polite">{groupsData.total ? `${numberFormat.format(groupsData.total)} nhóm` : "Không có nhóm nào"}</span>
             )}
             {ownerId && (
               <span className="inline-flex items-center gap-1 rounded-full bg-[#EEE9FF] py-0.5 pl-2.5 pr-1 font-medium text-[#3B2F8F]">
@@ -282,7 +275,9 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
 
           {groups?.error && <p role="alert" className="mx-4 mb-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{groups.error}</p>}
 
-          {groupsData && groupsData.groups.length > 0 && (
+          {groupsLoading && <GroupSkeleton rows={8} />}
+
+          {!groupsLoading && groupsData && groupsData.groups.length > 0 && (
             <>
               {/* Up to xl: cards (the table needs ~900px) */}
               <ul className="divide-y divide-[#F1F4FF] border-t border-[#F1F4FF] xl:hidden">
@@ -366,22 +361,47 @@ export default function AdminGroupsBrowser({ initialOwnerId, initialSearch, init
             </>
           )}
 
-          {groupsData && !groupsData.groups.length && !groups?.error && (
+          {!groupsLoading && groupsData && !groupsData.groups.length && !groups?.error && (
             <div className="px-4 pb-10 pt-6 text-center">
               <p className="text-sm font-semibold text-[#20263A]">Không tìm thấy nhóm phù hợp</p>
               <p className="mt-1 text-sm text-[#667085]">Thử từ khoá khác hoặc bỏ lọc người sở hữu.</p>
             </div>
           )}
 
-          {groupsData?.hasMore && (
-            <div className="border-t border-[#E5EAF4] p-3 text-center">
-              <button type="button" onClick={loadMoreGroups} disabled={groupsMore} className="inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold text-[#7357FF] hover:bg-[#F5F2FF] disabled:opacity-60">
-                {groupsMore && <Loader2 className="h-4 w-4 animate-spin" />} Xem thêm nhóm
-              </button>
-            </div>
-          )}
+          {groupsMore && <GroupSkeleton rows={3} />}
+          {!groupsLoading && groupsData?.hasMore && !groupsMore && <div ref={groupsSentinel} aria-hidden="true" className="h-px" />}
         </section>
       </div>
+    </div>
+  );
+}
+
+function OwnerSkeleton({ rows }: { rows: number }) {
+  return (
+    <div aria-hidden="true">
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="flex items-center gap-3 px-2.5 py-2">
+          <Bone className="h-8 w-8 shrink-0 rounded-full" />
+          <div className="min-w-0 flex-1 space-y-1.5"><Bone className={`h-3.5 ${["w-3/4", "w-1/2", "w-2/3"][row % 3]}`} /><Bone className="h-3 w-1/2" /></div>
+          <Bone className="h-5 w-7 rounded-full" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GroupSkeleton({ rows }: { rows: number }) {
+  return (
+    <div className="divide-y divide-[#F1F4FF] border-t border-[#F1F4FF]" aria-hidden="true">
+      {Array.from({ length: rows }, (_, row) => (
+        <div key={row} className="flex items-center gap-3 px-4 py-3">
+          <Bone className="h-9 w-9 shrink-0 rounded-xl" />
+          <Bone className={`h-4 ${["w-40", "w-32", "w-48"][row % 3]}`} />
+          <Bone className="ml-auto hidden h-4 w-28 sm:block" />
+          <div className="hidden -space-x-1.5 sm:flex">{[0, 1, 2].map(logo => <Bone key={logo} className="h-6 w-6 rounded-full border-2 border-white" />)}</div>
+          <Bone className="h-4 w-20" />
+        </div>
+      ))}
     </div>
   );
 }

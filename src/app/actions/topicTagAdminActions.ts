@@ -3,10 +3,10 @@
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import prisma from "@/lib/prisma";
+import { Prisma } from "@prisma/client";
 import { isAdminSession } from "@/lib/groupAccess";
 import { MIN_VIDEO_DURATION_SECONDS } from "@/lib/services/youtubeVideos";
-import { TOPIC_CATEGORIES, TOPIC_TAGS } from "@/lib/topics/taxonomy";
-import { getBackfillSettings } from "@/lib/topics/thumbnailBackfill";
+import { TOPIC_CATEGORIES, TOPIC_TAGS, topicTagLabel } from "@/lib/topics/taxonomy";
 import { topicTagLabeler } from "@/lib/topics/tagOverrides";
 
 const MAX_ATTEMPTS = 3;
@@ -27,34 +27,38 @@ function cleanTag(tag: unknown) {
 
 export type TagLibraryEntry = { tag: string; label: string; defaultLabel: string; hint: string; videos: number; deleted: boolean; renamed: boolean };
 
-/** Every tag with its video count; tags left over from older tag lists are listed under "Khác". */
+/** Every tag with its video count, by dimension; tags of the old tag system are listed under "Khác". */
 export async function getTagLibrary() {
   await requireAdmin();
   const [counts, overrides] = await Promise.all([
-    prisma.$queryRaw<{ tag: string; videos: number }[]>`
-      SELECT "tag", COUNT(DISTINCT "videoId")::int AS "videos" FROM "video_topic_tags" GROUP BY "tag"`,
+    prisma.$queryRaw<{ category: string; tag: string; videos: number }[]>`
+      SELECT "category", "tag", COUNT(DISTINCT "videoId")::int AS "videos" FROM "video_topic_tags" GROUP BY 1, 2`,
     prisma.topicTagOverride.findMany(),
   ]);
-  const videos = new Map(counts.map(row => [row.tag, row.videos]));
   const override = new Map(overrides.map(row => [row.tag, row]));
-  const categories = TOPIC_CATEGORIES.map(category => ({
-    key: category.key as string,
-    label: category.label,
-    tags: TOPIC_TAGS[category.key].map(tag => ({
-      tag: tag.key,
-      label: override.get(tag.key)?.label ?? tag.label,
-      defaultLabel: tag.label,
-      hint: tag.hint,
-      videos: videos.get(tag.key) ?? 0,
-      deleted: override.get(tag.key)?.deleted ?? false,
-      renamed: Boolean(override.get(tag.key)?.label),
-    })).sort((a, b) => b.videos - a.videos),
-  }));
-  const legacy = counts.filter(row => !TAG_CATEGORY.has(row.tag)).map(row => ({
-    tag: row.tag, label: override.get(row.tag)?.label ?? row.tag, defaultLabel: row.tag, hint: "Tag cũ, không còn trong danh sách gắn tự động.",
-    videos: row.videos, deleted: false, renamed: Boolean(override.get(row.tag)?.label),
-  })).sort((a, b) => b.videos - a.videos);
-  if (legacy.length) categories.push({ key: "OTHER", label: "Khác", tags: legacy });
+  const entry = (tag: string, videos: number, hint: string) => ({
+    tag, label: override.get(tag)?.label ?? topicTagLabel(tag), defaultLabel: topicTagLabel(tag), hint, videos,
+    deleted: override.get(tag)?.deleted ?? false, renamed: Boolean(override.get(tag)?.label),
+  });
+  const categories = TOPIC_CATEGORIES.map(category => {
+    const builtIn = TOPIC_TAGS[category.key];
+    const inDb = counts.filter(row => row.category === category.key);
+    const videos = new Map(inDb.map(row => [row.tag, row.videos]));
+    const known = new Set(builtIn.map(tag => tag.key));
+    return {
+      key: category.key as string,
+      label: category.label,
+      tags: [
+        ...builtIn.map(tag => entry(tag.key, videos.get(tag.key) ?? 0, tag.hint)),
+        ...inDb.filter(row => !known.has(row.tag)).map(row => entry(row.tag, row.videos, "Tag do AI tự đặt.")),
+      ].sort((a, b) => b.videos - a.videos),
+    };
+  });
+  const current = new Set(TOPIC_CATEGORIES.map(category => category.key as string));
+  const legacy = counts.filter(row => !current.has(row.category))
+    .map(row => entry(row.tag, row.videos, "Tag của hệ thống tag cũ; mất đi khi video được gắn tag lại."))
+    .sort((a, b) => b.videos - a.videos);
+  if (legacy.length) categories.push({ key: "OTHER", label: "Khác (tag cũ)", tags: legacy });
   return categories;
 }
 
@@ -91,9 +95,12 @@ export async function mergeTopicTag(input: { tag: string; into: string }) {
   await requireAdmin();
   const from = cleanTag(input.tag);
   const into = cleanTag(input.into);
-  const category = TAG_CATEGORY.get(into);
+  const categoryOf = async (tag: string) => TAG_CATEGORY.get(tag)
+    ?? (await prisma.videoTopicTag.findFirst({ where: { tag }, select: { category: true } }))?.category;
+  const category = await categoryOf(into);
   if (from === into || !category) throw new Error("Tag đích không hợp lệ.");
-  if (TAG_CATEGORY.has(from) && TAG_CATEGORY.get(from) !== category) throw new Error("Chỉ gộp được các tag cùng nhóm.");
+  const fromCategory = await categoryOf(from);
+  if (fromCategory && fromCategory !== category && TOPIC_CATEGORIES.some(item => item.key === fromCategory)) throw new Error("Chỉ gộp được các tag cùng nhóm.");
   const target = await prisma.topicTagOverride.findUnique({ where: { tag: into } });
   if (target?.deleted) throw new Error("Tag đích đã bị xoá.");
   const [moved] = await prisma.$transaction([
@@ -109,35 +116,59 @@ export async function mergeTopicTag(input: { tag: string; into: string }) {
 
 export type ChannelTagCoverage = {
   id: string; title: string; logo_url: string | null;
-  total: number; tagged: number; withTags: number; failed: number; untagged: number;
-  target: number; targetDone: number; distinctTags: number; lastTaggedAt: string | null;
+  total: number; tagged: number; failed: number; untagged: number; distinctTags: number; lastTaggedAt: string | null;
+};
+export type CoverageSort = "untagged" | "progress" | "tagged" | "name";
+const COVERAGE_PAGE = 30;
+
+const COVERAGE_ORDER: Record<CoverageSort, Prisma.Sql> = {
+  untagged: Prisma.sql`s."total" - s."tagged" DESC, s."title"`,
+  progress: Prisma.sql`s."tagged"::float / NULLIF(s."total", 0) ASC NULLS LAST, s."total" DESC, s."title"`,
+  tagged: Prisma.sql`s."tagged" DESC, s."title"`,
+  name: Prisma.sql`s."title"`,
 };
 
-/** Per channel: how many long videos are tagged, how many are left, and the night run's top-N progress. */
-export async function getChannelTagCoverage() {
+/** Per channel: how many of its long videos are tagged, one page at a time, plus totals over all channels. */
+export async function getChannelTagCoverage(input: { query?: string; sort?: CoverageSort; offset?: number } = {}) {
   await requireAdmin();
-  const { perChannel } = await getBackfillSettings();
-  const rows = await prisma.$queryRaw<(Omit<ChannelTagCoverage, "untagged" | "lastTaggedAt"> & { lastTaggedAt: Date | null })[]>`
-    SELECT c."id", c."title", c."logo_url",
+  const sort: CoverageSort = input.sort && input.sort in COVERAGE_ORDER ? input.sort : "untagged";
+  const offset = Math.max(0, Math.floor(Number(input.offset) || 0));
+  const query = String(input.query ?? "").trim().slice(0, 100);
+  const stats = Prisma.sql`
+    SELECT c."id", trim(c."title") AS "title", c."logo_url",
       COUNT(v."id")::int AS "total",
       COUNT(v."id") FILTER (WHERE v."topicAnalyzedAt" IS NOT NULL)::int AS "tagged",
-      COUNT(v."id") FILTER (WHERE v."topicAnalyzedAt" IS NOT NULL AND EXISTS (SELECT 1 FROM "video_topic_tags" t WHERE t."videoId" = v."id"))::int AS "withTags",
       COUNT(v."id") FILTER (WHERE v."topicAnalyzedAt" IS NULL AND v."topicStatus" = 'ERROR' AND v."topicAttempts" >= ${MAX_ATTEMPTS})::int AS "failed",
-      COUNT(v."id") FILTER (WHERE v."rk" <= ${perChannel})::int AS "target",
-      COUNT(v."id") FILTER (WHERE v."rk" <= ${perChannel} AND v."topicAnalyzedAt" IS NOT NULL)::int AS "targetDone",
-      (SELECT COUNT(DISTINCT t."tag")::int FROM "video_topic_tags" t JOIN "channel_videos" x ON x."id" = t."videoId" WHERE x."channelId" = c."id" AND x."topicAnalyzedAt" IS NOT NULL) AS "distinctTags",
       MAX(v."topicAnalyzedAt") AS "lastTaggedAt"
     FROM "channels" c
-    LEFT JOIN (
-      SELECT v.*, row_number() OVER (PARTITION BY v."channelId" ORDER BY v."viewCount" DESC, v."id") AS "rk"
-      FROM "channel_videos" v WHERE v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS}
-    ) v ON v."channelId" = c."id"
+    LEFT JOIN "channel_videos" v ON v."channelId" = c."id" AND v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS}
     GROUP BY c."id"`;
+  const filter = query ? Prisma.sql`WHERE s."title" ILIKE ${`%${query}%`}` : Prisma.empty;
+  const [rows, [totals]] = await Promise.all([
+    prisma.$queryRaw<(Omit<ChannelTagCoverage, "untagged" | "lastTaggedAt" | "distinctTags"> & { lastTaggedAt: Date | null })[]>`
+      WITH s AS (${stats}) SELECT * FROM s ${filter} ORDER BY ${COVERAGE_ORDER[sort]} OFFSET ${offset} LIMIT ${COVERAGE_PAGE + 1}`,
+    prisma.$queryRaw<{ channels: number; matching: number; finished: number; total: number; tagged: number }[]>`
+      WITH s AS (${stats})
+      SELECT COUNT(*)::int AS "channels",
+        COUNT(*) FILTER (WHERE ${query ? Prisma.sql`s."title" ILIKE ${`%${query}%`}` : Prisma.sql`TRUE`})::int AS "matching",
+        COUNT(*) FILTER (WHERE s."total" > 0 AND s."tagged" + s."failed" >= s."total")::int AS "finished",
+        COALESCE(SUM(s."total"), 0)::int AS "total", COALESCE(SUM(s."tagged"), 0)::int AS "tagged"
+      FROM s`,
+  ]);
+  const page = rows.slice(0, COVERAGE_PAGE);
+  const distinct = page.length ? await prisma.$queryRaw<{ channelId: string; tags: number }[]>`
+    SELECT x."channelId", COUNT(DISTINCT t."tag")::int AS "tags"
+    FROM "video_topic_tags" t JOIN "channel_videos" x ON x."id" = t."videoId"
+    WHERE x."channelId" = ANY(${page.map(row => row.id)}) AND x."topicAnalyzedAt" IS NOT NULL
+    GROUP BY 1` : [];
+  const tagsOf = new Map(distinct.map(row => [row.channelId, row.tags]));
   return {
-    perChannel,
-    channels: rows.map(row => ({
+    totals,
+    hasMore: rows.length > COVERAGE_PAGE,
+    channels: page.map(row => ({
       ...row,
       untagged: row.total - row.tagged,
+      distinctTags: tagsOf.get(row.id) ?? 0,
       lastTaggedAt: row.lastTaggedAt?.toISOString() ?? null,
     })) as ChannelTagCoverage[],
   };

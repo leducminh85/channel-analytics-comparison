@@ -1,8 +1,10 @@
 import type { ChannelVideo, TopicTask } from "@prisma/client";
 import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
-import { fetchCaption, firstWords } from "./captions";
-import { classifyTopics, OllamaUnavailableError, TOPIC_MODEL } from "./classifier";
+import { fetchCaption } from "./captions";
+import { classifyVideo, OllamaUnavailableError, TOPIC_MODEL, videoCategory } from "./classifier";
+import { channelCategory } from "./channelCategory";
+import { loadThumbnail } from "./thumbnailBackfill";
 import { refreshTagOverrides } from "./tagOverrides";
 
 const BATCH_SIZE = 10;
@@ -29,7 +31,7 @@ async function pacedFetchCaption(videoId: string) {
   return fetchCaption(videoId);
 }
 
-type VideoRow = Pick<ChannelVideo, "id" | "title" | "description" | "caption" | "captionLanguage" | "captionStatus">;
+type VideoRow = Pick<ChannelVideo, "id" | "channelId" | "title" | "description" | "caption" | "captionLanguage" | "captionStatus">;
 
 export function pendingTopicWhere(channelId?: string | { in: string[] }) {
   return {
@@ -47,10 +49,13 @@ async function analyzeVideo(video: VideoRow) {
   if (caption.status === "BLOCKED") throw new CaptionBlockedError(caption.reason);
   consecutiveBlocks = 0;
   const hasCaption = caption.status === "OK";
-  // Without captions, the title + description still carry most of the story for these channels.
-  const text = hasCaption ? caption.text : firstWords(video.description || "", 300);
+  // Without captions, the title and thumbnail still carry most of the story for these channels.
   const source = hasCaption ? "CAPTION" : "TITLE";
-  const tags = await classifyTopics({ title: video.title, text, source });
+  const channel = await channelCategory(video.channelId);
+  const { tags } = await classifyVideo({
+    title: video.title, channel: channel.title, ...videoCategory(channel, video.title),
+    caption: hasCaption ? caption.text : null, image: await loadThumbnail(video.id),
+  });
   const rows = Object.entries(tags).flatMap(([category, list]) => list.map(tag => ({ videoId: video.id, category, tag })));
   await prisma.$transaction([
     prisma.videoTopicTag.deleteMany({ where: { videoId: video.id } }),
@@ -73,7 +78,7 @@ async function processBatch(task: TopicTask) {
     where: pendingTopicWhere(task.channelId),
     orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
     take: BATCH_SIZE,
-    select: { id: true, title: true, description: true, caption: true, captionLanguage: true, captionStatus: true },
+    select: { id: true, channelId: true, title: true, description: true, caption: true, captionLanguage: true, captionStatus: true },
   });
   if (!videos.length) {
     await prisma.topicTask.updateMany({ where: { channelId: task.channelId, status: "RUNNING" }, data: { status: "DONE", completedAt: new Date(), heartbeatAt: new Date() } });

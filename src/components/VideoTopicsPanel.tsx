@@ -2,9 +2,14 @@
 
 import Image from "next/image";
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { ChevronDown, ChevronRight, ExternalLink, Loader2, RefreshCw, Tags } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, RefreshCw, Tags } from "lucide-react";
 import { getTopicOverview, listTopicVideos } from "@/app/actions/topicActions";
 import ChannelPicker from "@/components/ChannelPicker";
+import { Bone } from "@/components/Skeleton";
+import { useLoadMore } from "@/lib/useLoadMore";
+
+// Tag rows shown before scrolling loads more.
+const ROW_STEP = 30;
 
 type Overview = Awaited<ReturnType<typeof getTopicOverview>>;
 type TopicVideo = Awaited<ReturnType<typeof listTopicVideos>>[number];
@@ -37,7 +42,18 @@ function TagVideos({ groupId, channelId, months, tag }: { groupId: string; chann
     return () => { cancelled = true; };
   }, [groupId, channelId, months, tag]);
   if (error) return <p className="text-xs text-rose-600">{error}</p>;
-  if (!videos) return <p className="flex items-center gap-2 text-xs text-[#667085]"><Loader2 size={14} className="animate-spin" /> Đang tải video...</p>;
+  if (!videos) {
+    return (
+      <ul className="grid gap-2 sm:grid-cols-2" aria-busy="true" aria-label="Đang tải video">
+        {Array.from({ length: 4 }, (_, item) => (
+          <li key={item} className="flex gap-3 rounded-xl border border-[#E5EAF4] bg-white p-2" aria-hidden="true">
+            <Bone className="aspect-video w-28 shrink-0 rounded-lg" />
+            <div className="min-w-0 flex-1 space-y-1.5"><Bone className="h-3 w-11/12" /><Bone className="h-3 w-2/3" /><Bone className="h-3 w-1/2" /></div>
+          </li>
+        ))}
+      </ul>
+    );
+  }
   if (!videos.length) return <p className="text-xs text-[#667085]">Không có video.</p>;
   return (
     <ul className="grid gap-2 sm:grid-cols-2">
@@ -52,7 +68,6 @@ function TagVideos({ groupId, channelId, months, tag }: { groupId: string; chann
               <p className="line-clamp-2 text-xs font-semibold text-[#20263A] group-hover:text-[#7357FF]">{video.title}</p>
               <p className="mt-1 text-[12px] text-[#667085]">
                 {compact.format(Number(video.viewCount))} view · {video.channel.title}
-                {video.topicSource === "TITLE" && <span title="Video không có phụ đề, tag được phân tích từ tiêu đề và mô tả"> · từ tiêu đề</span>}
               </p>
               <p className="mt-1 flex flex-wrap gap-1">
                 {video.topicTags.map(t => (
@@ -92,7 +107,12 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
   }, [groupId, channelId, months, refreshTick]);
   const refresh = useCallback(() => setRefreshTick(tick => tick + 1), []);
 
-  const tags = data?.tags ?? [];
+  const tags = loading ? [] : data?.tags ?? [];
+  // The ranking shows its first rows, then more as the user scrolls.
+  const [shown, setShown] = useState({ key: "", count: ROW_STEP });
+  const visible = shown.key === filterKey ? shown.count : ROW_STEP;
+  const more = visible < tags.length;
+  const sentinel = useLoadMore<HTMLTableRowElement>(() => setShown({ key: filterKey, count: visible + ROW_STEP }), more);
   const maxViews = Math.max(1, ...tags.map(t => t.views));
 
   return (
@@ -102,7 +122,6 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
         <div className="flex items-center gap-2">
           <Tags size={18} className="text-[#7357FF]" />
           <h2 className="text-sm font-bold text-[#20263A]">Xếp hạng tag theo view</h2>
-          {loading && <Loader2 size={14} className="animate-spin text-[#98A2B3]" />}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div className="w-full min-w-0 sm:w-72">
@@ -127,10 +146,9 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
       {error && <p role="alert" className="mx-5 mt-4 rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
 
       <div className="p-5">
-        {data && !tags.length ? (
+        {!loading && data && !tags.length ? (
           <div className="rounded-xl border border-dashed border-[#D7CCFF] bg-[#FAFBFF] p-8 text-center">
             <p className="text-sm font-semibold text-[#20263A]">Chưa có tag nào trong khoảng này</p>
-            <p className="mt-1 text-xs text-[#667085]">Tag địa điểm, nhân vật & mối quan hệ, xung đột sẽ xuất hiện khi video được phân tích tự động.</p>
           </div>
         ) : (
           <table className="w-full text-left text-xs">
@@ -142,7 +160,14 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
               </tr>
             </thead>
             <tbody>
-              {tags.map((t, index) => {
+              {loading && !error && Array.from({ length: 10 }, (_, row) => (
+                <tr key={`skeleton-${row}`} className="border-b border-[#F1F4FF]" aria-hidden="true">
+                  <td className="py-3 pl-1"><Bone className="h-3 w-5" /></td>
+                  <td className="py-3"><Bone className={`h-3.5 ${["w-40", "w-28", "w-36"][row % 3]}`} /></td>
+                  <td className="py-3 pr-1"><div className="flex items-center gap-3"><Bone className="h-2 flex-1 rounded-full" /><Bone className="h-3.5 w-12" /></div></td>
+                </tr>
+              ))}
+              {tags.slice(0, visible).map((t, index) => {
                 const open = expanded === t.tag;
                 return (
                   <Fragment key={t.tag}>
@@ -172,6 +197,7 @@ export default function VideoTopicsPanel({ channels, groupId }: { channels: Pane
                   </Fragment>
                 );
               })}
+              {more && <tr ref={sentinel} aria-hidden="true"><td colSpan={3} className="py-3"><Bone className="h-3.5 w-1/2" /></td></tr>}
             </tbody>
           </table>
         )}

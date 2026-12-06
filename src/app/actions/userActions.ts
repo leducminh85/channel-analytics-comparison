@@ -14,20 +14,25 @@ async function checkAdmin() {
   }
 }
 
-export async function getUsers() {
+const USER_PAGE = 30;
+
+/** Users one page at a time, newest first, optionally filtered by name or email. */
+export async function getUsers(input: { search?: string; offset?: number } = {}) {
   await checkAdmin();
-  return await prisma.user.findMany({
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      role: true,
-      createdAt: true,
-    },
-    orderBy: {
-      createdAt: "desc",
-    },
-  });
+  const search = String(input.search ?? "").trim().slice(0, 100);
+  const offset = Math.max(0, Math.floor(Number(input.offset) || 0));
+  const where = search ? { OR: [{ name: { contains: search, mode: "insensitive" as const } }, { email: { contains: search, mode: "insensitive" as const } }] } : {};
+  const [users, total] = await Promise.all([
+    prisma.user.findMany({
+      where,
+      select: { id: true, name: true, email: true, role: true, createdAt: true },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      skip: offset,
+      take: USER_PAGE + 1,
+    }),
+    prisma.user.count({ where }),
+  ]);
+  return { users: users.slice(0, USER_PAGE), total, hasMore: users.length > USER_PAGE };
 }
 
 export async function createUser(data: any) {

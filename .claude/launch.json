@@ -1,0 +1,12 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dev",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": ["next", "dev", "-p", "3001"],
+      "env": { "NEXTAUTH_URL": "http://localhost:3001", "AUTH_TRUST_HOST": "true" },
+      "port": 3001
+    }
+  ]
+}

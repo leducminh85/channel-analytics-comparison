@@ -7,6 +7,16 @@ import { Plus, GitCompareArrows, ArrowRight, Video, Users } from "lucide-react";
 import CreateGroupModal from "@/components/CreateGroupModal";
 import GroupActionMenu from "@/components/GroupActionMenu";
 import { getGroupVisual } from "@/lib/groupTheme";
+import ProgressiveList from "@/components/ProgressiveList";
+import { Bone } from "@/components/Skeleton";
+
+const cardPlaceholder = [0, 1, 2].map(card => (
+  <div key={card} className="space-y-4 rounded-2xl border border-[#E5EAF4] bg-white p-5" aria-hidden="true">
+    <div className="flex items-center gap-3"><Bone className="h-10 w-10 rounded-xl" /><Bone className="h-4 w-40" /></div>
+    <Bone className="h-8 w-28" />
+    <Bone className="h-3 w-1/2" />
+  </div>
+));
 
 interface CompareGroup {
   id: string;
@@ -242,7 +252,7 @@ export default function DashboardClient({
                 </div>
               ) : (
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {myGroups.map(renderGroupCard)}
+                  <ProgressiveList items={myGroups} itemKey={group => group.id} render={renderGroupCard} placeholder={cardPlaceholder} placeholderClassName="col-span-full grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3" />
                 </div>
               )}
             </section>
@@ -256,7 +266,7 @@ export default function DashboardClient({
                   </h2>
                 </div>
                 <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3">
-                  {sharedGroups.map(renderGroupCard)}
+                  <ProgressiveList items={sharedGroups} itemKey={group => group.id} render={renderGroupCard} placeholder={cardPlaceholder} placeholderClassName="col-span-full grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3" />
                 </div>
               </section>
             )}
