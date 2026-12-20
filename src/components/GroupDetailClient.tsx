@@ -7,7 +7,7 @@ import GroupActionMenu from "@/components/GroupActionMenu";
 import AddChannelForm from "@/components/AddChannelForm";
 import CompareTable from "@/components/CompareTable";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
-import VideoTopicsPanel from "@/components/VideoTopicsPanel";
+import GroupTagsPanel from "@/components/GroupTagsPanel";
 import ViewsChart from "@/components/ViewsChart";
 import MonthlyComparisonTable from "@/components/MonthlyComparisonTable";
 import MonthlyViewsChart from "@/components/MonthlyViewsChart";
@@ -70,7 +70,7 @@ export default function GroupDetailClient({
   const hasMonthlyStats = channels.some((c) => c.monthlyStats && c.monthlyStats.length > 0);
 
   return (
-    <div className="space-y-6 max-w-full overflow-hidden">
+    <div className="space-y-6 max-w-full overflow-clip">
       {/* Top Breadcrumb & Header */}
       <div>
         <Link
@@ -181,14 +181,14 @@ export default function GroupDetailClient({
           <button
             type="button"
             onClick={(event) => { setActiveTab("overview"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
-            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
+            className={`group relative flex flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap px-2 py-3 text-sm font-bold transition-all sm:flex-none sm:px-4 ${
               activeTab === "overview"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"
             }`}
           >
             <BarChart2 className="h-4 w-4" />
-            <span>Tổng quan & So sánh</span>
+            <span>Tổng quan<span className="hidden sm:inline"> & So sánh</span></span>
             {activeTab === "overview" && (
               <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-t-full bg-[#7357FF]" />
             )}
@@ -197,14 +197,14 @@ export default function GroupDetailClient({
           <button
             type="button"
             onClick={(event) => { setActiveTab("videos"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
-            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
+            className={`group relative flex flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap px-2 py-3 text-sm font-bold transition-all sm:flex-none sm:px-4 ${
               activeTab === "videos"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"
             }`}
           >
             <Film className="h-4 w-4" />
-            <span>Thư viện Video</span>
+            <span><span className="hidden sm:inline">Thư viện </span>Video</span>
             {activeTab === "videos" && (
               <span className="absolute bottom-0 left-0 right-0 h-0.5 rounded-t-full bg-[#7357FF]" />
             )}
@@ -213,7 +213,7 @@ export default function GroupDetailClient({
           <button
             type="button"
             onClick={(event) => { setActiveTab("topics"); event.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" }); }}
-            className={`group relative flex shrink-0 items-center gap-2 whitespace-nowrap px-3 py-3 text-sm font-bold transition-all sm:px-4 ${
+            className={`group relative flex flex-1 shrink-0 items-center justify-center gap-2 whitespace-nowrap px-2 py-3 text-sm font-bold transition-all sm:flex-none sm:px-4 ${
               activeTab === "topics"
                 ? "text-[#7357FF]"
                 : "text-[#667085] hover:text-[#20263A]"
@@ -277,7 +277,7 @@ export default function GroupDetailClient({
 
       {/* Tab 3: Chủ đề (mounted only while open so it queries lazily) */}
       {activeTab === "topics" && (
-        <VideoTopicsPanel channels={channels} groupId={group.id} />
+        <GroupTagsPanel channels={channels} groupId={group.id} />
       )}
     </div>
   );

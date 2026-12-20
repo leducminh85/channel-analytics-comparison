@@ -110,7 +110,7 @@ export default function AppShell({
         </button>
       )}
       <main
-        className={`min-w-0 flex-1 overflow-hidden px-4 pb-6 pt-[4.5rem] sm:px-6 sm:pt-20 lg:px-8 lg:pb-8 transition-[margin] duration-200 ${
+        className={`min-w-0 flex-1 overflow-clip px-4 pb-6 pt-[4.5rem] sm:px-6 sm:pt-20 lg:px-8 lg:pb-8 transition-[margin] duration-200 ${
           sidebarOpen ? "lg:ml-64 lg:pt-8" : "lg:ml-0 lg:pt-16"
         }`}
       >

@@ -78,6 +78,7 @@ model CompareGroup {
   user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
   channels  GroupChannel[]
   shares    CompareGroupShare[]
+  tags      GroupTag[]
 
   @@map("compare_groups")
 }
@@ -154,6 +155,8 @@ model ChannelVideo {
   syncedAt         DateTime @default(now())
   channel          Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   topicTags        VideoTopicTag[]
+  embedding        VideoEmbedding?
+  groupTags        GroupVideoTag[]
 
   @@index([channelId, publishedAt, id])
   @@index([channelId, viewCount, id])
@@ -342,4 +345,65 @@ model TopicTagOverride {
   updatedAt DateTime @updatedAt
 
   @@map("topic_tag_overrides")
+}
+
+// bge-m3 embedding of a long video's title + description start. Computed once per video and shared by
+// every group's tags (src/lib/groupTags).
+model VideoEmbedding {
+  videoId   String       @id
+  model     String
+  vec       Unsupported("halfvec(1024)") // unit length
+  createdAt DateTime     @default(now())
+  video     ChannelVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@map("video_embeddings")
+}
+
+// A tag the group owner typed in; videos of the group's channels are sorted into it.
+model GroupTag {
+  id          String          @id @default(cuid())
+  groupId     String
+  name        String
+  description String          @default("")
+  vec         Unsupported("halfvec(1024)")? // text embedding nudged by the owner's picks; null until embedded
+  threshold   Float? // score a video needs: from the spread of vec over a random video sample
+  refMean     Float? // similarity of vec over a random video sample: mean and spread
+  refSd       Float?
+  matchedAt   DateTime? // last pass over the group's videos (null = waiting for one)
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  group       CompareGroup    @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  videos      GroupVideoTag[]
+
+  @@unique([groupId, name])
+  @@map("group_tags")
+}
+
+// Embedding of a normalized tag text, so the same words typed in many groups are embedded once.
+model TagEmbedding {
+  key       String                        @id
+  model     String
+  vec       Unsupported("halfvec(1024)")
+  createdAt DateTime                      @default(now())
+
+  @@map("tag_embeddings")
+}
+
+// Rows exist only for videos in the tag (MATCH) or taken out of it by the owner (REJECTED, kept so a
+// re-match does not bring it back). source: AUTO (score over the threshold, or the tag name is in the title) | MANUAL (the owner).
+model GroupVideoTag {
+  tagId     String
+  videoId   String
+  score     Float
+  state     String // MATCH | REJECTED
+  source    String // AUTO | MANUAL
+  updatedAt DateTime     @updatedAt
+  tag       GroupTag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  video     ChannelVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([tagId, videoId])
+  @@index([tagId, state])
+  @@index([state, updatedAt])
+  @@index([videoId])
+  @@map("group_video_tags")
 }
