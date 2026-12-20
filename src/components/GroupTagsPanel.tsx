@@ -1,8 +1,8 @@
 "use client";
 
 import Image from "next/image";
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronUp, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
 import {
   createGroupTag,
   deleteGroupTag,
@@ -12,6 +12,8 @@ import {
   updateGroupTag,
 } from "@/app/actions/groupTagActions";
 import ChannelPicker from "@/components/ChannelPicker";
+import ConfirmModal from "@/components/ConfirmModal";
+import TopicPicker from "@/components/TopicPicker";
 import { Bone } from "@/components/Skeleton";
 import { useLoadMore } from "@/lib/useLoadMore";
 
@@ -20,6 +22,10 @@ type TagVideo = Awaited<ReturnType<typeof listGroupTagVideos>>["videos"][number]
 type PanelChannel = { id: string; title: string; logo_url: string | null };
 type TagRef = { id: string; name: string };
 type Filter = { groupId: string; channelId?: string; months?: number; startDate?: string; endDate?: string };
+
+/** Topics shown on a video, and rows shown in the table, before "more". */
+const CHIPS = 3;
+const ROWS = 10;
 
 const RANGES = [
   { months: 1, label: "1 tháng" },
@@ -73,6 +79,7 @@ function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
       setSimilarTo(null);
       if (!initial) { setName(""); setDescription(""); }
     } catch (err) {
+      setSimilarTo(null);
       setError(errorMessage(err));
     } finally {
       setBusy(false);
@@ -81,11 +88,12 @@ function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
   const onFormSubmit = (event: FormEvent) => { event.preventDefault(); void submit(); };
 
   return (
+    <>
     <form onSubmit={onFormSubmit} className="space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row">
-        <input value={name} onChange={event => { setName(event.target.value); setSimilarTo(null); }} maxLength={60} autoFocus={Boolean(initial)}
+        <input value={name} onChange={event => { setName(event.target.value); }} maxLength={60} autoFocus={Boolean(initial)}
           placeholder="Nhập chủ đề" aria-label="Chủ đề" className={`${inputClass} sm:w-56`} disabled={busy} />
-        <input value={description} onChange={event => { setDescription(event.target.value); setSimilarTo(null); }} maxLength={300}
+        <input value={description} onChange={event => { setDescription(event.target.value); }} maxLength={300}
           placeholder="Mô tả" aria-label="Mô tả chủ đề" className={`${inputClass} sm:flex-1`} disabled={busy} />
         <div className="flex gap-2">
           <button type="submit" disabled={busy || !name.trim()}
@@ -99,45 +107,53 @@ function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
           )}
         </div>
       </div>
-      {similarTo && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-800">
-          <span>Chủ đề này gần nghĩa với “{similarTo}”, video sẽ bị chia lẫn giữa hai chủ đề.</span>
-          <button type="button" onClick={() => void submit(true)} className="py-2 font-semibold underline sm:py-0">Vẫn lưu</button>
-        </div>
-      )}
       {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
     </form>
+    <ConfirmModal
+      isOpen={Boolean(similarTo)}
+      onClose={() => setSimilarTo(null)}
+      onConfirm={() => void submit(true)}
+      isLoading={busy}
+      isDestructive={false}
+      title="Chủ đề gần nghĩa"
+      description={`“${name.trim()}” gần nghĩa với “${similarTo}”, nên một video có thể nằm trong cả hai chủ đề.`}
+      confirmText="Vẫn lưu"
+      cancelText="Huỷ"
+    />
+    </>
   );
 }
 
-/** Tag chips of one video; the owner can take it out of a tag or put it in another one. */
-function VideoTags({ video, tags, canEdit, onToggle }: {
-  video: TagVideo; tags: TagRef[]; canEdit: boolean; onToggle: (tagId: string, on: boolean) => void;
+/** Topics of one video; a few are shown, the rest on request. The owner removes them here and adds them in the picker. */
+function VideoTags({ video, tags, openTag, canEdit, onToggle, onPicked }: {
+  video: TagVideo; tags: TagRef[]; openTag: string; canEdit: boolean;
+  onToggle: (tagId: string, on: boolean, picking?: boolean) => void; onPicked: () => void;
 }) {
-  const missing = tags.filter(tag => !video.tags.some(own => own.id === tag.id));
+  const [all, setAll] = useState(false);
+  // The topic whose list is open comes first, so it is never among the hidden ones.
+  const own = [...video.tags].sort((a, b) => Number(b.id === openTag) - Number(a.id === openTag));
+  const shown = all ? own : own.slice(0, CHIPS);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-1">
-      {video.tags.map(tag => (
-        <span key={tag.id} className="inline-flex items-center gap-0.5 max-w-full rounded-md bg-[#EEE9FF] px-1.5 py-0.5 text-[12px] font-medium text-[#5B3FE0]">
-          <span className="min-w-0 break-words">{tag.name}</span>
+      {shown.map(tag => (
+        <span key={tag.id} className="inline-flex h-9 min-w-0 max-w-full items-center rounded-md bg-[#EEE9FF] pl-2 text-[12px] font-medium text-[#5B3FE0] sm:h-6 sm:max-w-44 sm:pl-1.5">
+          <span title={tag.name} className={`min-w-0 truncate ${canEdit ? "" : "pr-2"}`}>{tag.name}</span>
           {canEdit && (
-            <button type="button" onClick={() => onToggle(tag.id, false)}
-              aria-label={`Bỏ video khỏi chủ đề ${tag.name}`} title="Bỏ khỏi chủ đề" className="-my-0.5 -mr-1.5 flex h-9 w-9 shrink-0 items-center justify-center rounded hover:bg-[#D7CCFF] sm:m-0 sm:h-auto sm:w-auto">
-              <X className="h-3.5 w-3.5 sm:h-[11px] sm:w-[11px]" />
+            <button type="button" onClick={() => onToggle(tag.id, false)} aria-label={`Bỏ video khỏi chủ đề ${tag.name}`} title="Bỏ khỏi chủ đề"
+              className="flex h-full w-9 shrink-0 items-center justify-center rounded-r-md hover:bg-[#D7CCFF] sm:w-5">
+              <X className="h-3.5 w-3.5 sm:h-3 sm:w-3" />
             </button>
           )}
         </span>
       ))}
-      {canEdit && missing.length > 0 && (
-        // The select lies invisibly over the label: a small button to look at, native picker and 16px text underneath.
-        <span className="relative inline-flex h-9 items-center rounded-md border border-dashed border-[#D7CCFF] bg-white px-2 text-[12px] text-[#667085] focus-within:ring-2 focus-within:ring-[#B9A9FF] hover:text-[#7357FF] sm:h-6 sm:px-1.5">
-          + Chủ đề
-          <select value="" aria-label="Thêm video vào chủ đề" onChange={event => { if (event.target.value) onToggle(event.target.value, true); }}
-            className="absolute inset-0 h-full w-full cursor-pointer text-base opacity-0 sm:text-xs">
-            <option value="">Chọn chủ đề</option>
-            {missing.map(tag => <option key={tag.id} value={tag.id}>{tag.name}</option>)}
-          </select>
-        </span>
+      {own.length > CHIPS && (
+        <button type="button" onClick={() => setAll(!all)} aria-expanded={all} aria-label={all ? "Thu gọn chủ đề" : `Xem thêm ${own.length - CHIPS} chủ đề`}
+          className="h-9 rounded-md bg-[#F1F4FF] px-2 text-[12px] font-semibold text-[#667085] hover:text-[#20263A] sm:h-6">
+          {all ? "Thu gọn" : `+${own.length - CHIPS}`}
+        </button>
+      )}
+      {canEdit && tags.length > 0 && (
+        <TopicPicker topics={tags} selected={own.map(tag => tag.id)} onToggle={(tagId, on) => onToggle(tagId, on, true)} onClose={onPicked} />
       )}
     </div>
   );
@@ -160,6 +176,8 @@ function TagVideos({ filter, tagId, tags, canEdit, onChanged }: {
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [problem, setProblem] = useState("");
+  const pickerUsed = useRef(false);
 
   const load = useCallback((offset: number) => {
     setLoading(true);
@@ -183,24 +201,32 @@ function TagVideos({ filter, tagId, tags, canEdit, onChanged }: {
 
   const sentinel = useLoadMore<HTMLLIElement>(() => { if (!loading) load(videos.length); }, hasMore && !loading && !error);
 
-  const toggle = async (video: TagVideo, changeId: string, on: boolean) => {
+  const belongs = useCallback((video: TagVideo) => tagId === "other" ? !video.tags.length : video.tags.some(own => own.id === tagId), [tagId]);
+  const toggle = async (video: TagVideo, changeId: string, on: boolean, picking = false) => {
     const tag = tags.find(item => item.id === changeId);
     if (!tag) return;
-    // Show the change at once; a video taken out of the open tag leaves this list.
+    setProblem("");
+    if (picking) pickerUsed.current = true;
+    // Show the change at once. A video that no longer belongs to the open topic leaves its list, but not while its
+    // picker is open: the owner may be about to tick more.
     setVideos(prev => prev
-      .map(item => item.id !== video.id ? item : { ...item, tags: on ? [...item.tags, { id: tag.id, name: tag.name, manual: true }] : item.tags.filter(own => own.id !== changeId) })
-      .filter(item => item.id !== video.id || (tagId === "other" ? item.tags.length === 0 : item.tags.some(own => own.id === tagId))));
+      .map(item => item.id !== video.id ? item : { ...item, tags: [...item.tags.filter(own => own.id !== changeId), ...(on ? [{ id: tag.id, name: tag.name, manual: true }] : [])] })
+      .filter(item => picking || item.id !== video.id || belongs(item)));
     try {
       await setVideoTag({ groupId: filter.groupId, tagId: changeId, videoId: video.id, on });
-      onChanged();
+      // Fresh numbers can sort the table again; not under an open picker.
+      if (!pickerUsed.current) onChanged();
     } catch (err) {
-      setError(errorMessage(err));
+      setProblem(errorMessage(err));
+      load(0);
     }
   };
 
   if (error) return <p className="text-xs text-rose-600">{error}</p>;
   if (!loading && !videos.length) return <p className="text-xs text-[#667085]">Không có video.</p>;
   return (
+    <>
+    {problem && <p role="alert" className="mb-2 text-xs text-rose-600">{problem}</p>}
     <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {videos.map(video => (
         <li key={video.id} className="group flex gap-3 rounded-xl border border-[#E5EAF4] bg-white p-2 transition-colors hover:border-[#D7CCFF]">
@@ -213,7 +239,14 @@ function TagVideos({ filter, tagId, tags, canEdit, onChanged }: {
               <p className="line-clamp-2 text-[13px] font-semibold leading-snug text-[#20263A] group-hover:text-[#7357FF] sm:text-xs">{video.title}</p>
               <p className="mt-1 break-words text-[12px] text-[#667085]">{compact.format(Number(video.viewCount))} view · {video.channelTitle}</p>
             </a>
-            <VideoTags video={video} tags={tags} canEdit={canEdit} onToggle={(changeId, on) => void toggle(video, changeId, on)} />
+            <VideoTags video={video} tags={tags} openTag={tagId} canEdit={canEdit}
+              onToggle={(changeId, on, picking) => void toggle(video, changeId, on, picking)}
+              onPicked={() => {
+                if (!pickerUsed.current) return;
+                pickerUsed.current = false;
+                setVideos(prev => prev.filter(item => item.id !== video.id || belongs(item)));
+                onChanged();
+              }} />
           </div>
           <ExternalLink size={13} aria-hidden="true" className="mt-0.5 hidden shrink-0 text-[#98A2B3] sm:block" />
         </li>
@@ -221,6 +254,7 @@ function TagVideos({ filter, tagId, tags, canEdit, onChanged }: {
       {loading && <VideoSkeleton count={videos.length ? 2 : 4} />}
       {hasMore && !loading && <li ref={sentinel} aria-hidden="true" className="h-1 sm:col-span-2" />}
     </ul>
+    </>
   );
 }
 
@@ -236,10 +270,10 @@ const COLUMNS: { label: string; sort: SortKey }[] = [
 const average = (row: Row) => row.videos ? row.views / row.videos : 0;
 
 // Phones scroll the numbers sideways under a first column that stays put.
-const firstCell = "sticky left-0 z-[1] w-32 min-w-32 max-w-32 pl-3 pr-2 text-left shadow-[1px_0_0_#E5EAF4] sm:w-auto sm:min-w-36 sm:max-w-none sm:pl-5 sm:shadow-none";
+const firstCell = "sticky left-0 z-[1] w-32 min-w-32 max-w-32 pl-3 pr-2 text-left shadow-[1px_0_0_#E5EAF4] sm:w-auto sm:min-w-36 sm:max-w-60 sm:pl-5 sm:shadow-none";
 const numberCell = "whitespace-nowrap px-3 text-right tabular-nums sm:px-2.5 lg:px-4";
 const iconButton = "flex h-8 w-8 items-center justify-center rounded-lg text-[#98A2B3]";
-const textButton = "flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF4] bg-white text-sm font-semibold text-[#475467]";
+const mobileButton = "flex h-11 w-11 items-center justify-center rounded-xl border border-[#E5EAF4] bg-white text-[#475467]";
 
 function NumberCells({ row, total }: { row: Row; total: Row }) {
   return [
@@ -276,7 +310,7 @@ function TopicRow({ name, title, row, total, muted, pending, open, onToggle, act
           <button type="button" aria-expanded={open} onClick={event => { event.stopPropagation(); onToggle(); }}
             className="flex w-full items-center gap-1.5 rounded-lg py-3 text-left font-semibold focus-visible:outline-2 focus-visible:outline-[#7357FF]">
             {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
-            <span className="min-w-0 break-words">{name}</span>
+            <span className="line-clamp-2 min-w-0 break-words">{name}</span>
             {pending && <RefreshCw size={12} className="shrink-0 animate-spin text-[#98A2B3]" aria-label="Đang chia video" />}
           </button>
         </td>
@@ -288,8 +322,10 @@ function TopicRow({ name, title, row, total, muted, pending, open, onToggle, act
   );
 }
 
-/** The group's own tags: the owner types them in, videos of the group's channels are sorted into them. */
-/** `adding`: new channels are still bringing in videos, so the numbers keep refreshing. */
+/**
+ * The group's own topics: the owner types them in, videos of the group's channels are sorted into them.
+ * `adding`: new channels are still bringing in videos, so the numbers keep refreshing.
+ */
 export default function GroupTagsPanel({ channels, groupId, adding = false }: { channels: PanelChannel[]; groupId: string; adding?: boolean }) {
   const channelKey = channels.map(channel => channel.id).join();
   const [months, setMonths] = useState(1);
@@ -301,6 +337,9 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
   const badDates = !months && (!start || !end || start > end);
   const [result, setResult] = useState<{ key: string; data: Overview | null; error: string } | null>(null);
   const [expandedState, setExpandedState] = useState<{ view: string; tag: string } | null>(null);
+  const [allRows, setAllRows] = useState(false);
+  const [deleting, setDeleting] = useState<TagRef | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const filter = useMemo<Filter>(() => ({ groupId, channelId: channelId || undefined, ...(months ? { months } : { startDate: start, endDate: end }) }),
     [groupId, channelId, months, start, end]);
@@ -335,6 +374,7 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
     return sort.up ? sorted : sorted.reverse();
   }, [data, sort]);
   const total = data?.total ?? { videos: 0, views: 0 };
+  const shownTags = allRows ? tags : tags.slice(0, ROWS);
   const tagRefs = tags.map(tag => ({ id: tag.id, name: tag.name }));
   const canEdit = Boolean(data?.canEdit);
 
@@ -357,13 +397,17 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
     refresh();
     return null;
   };
-  const removeTag = async (tag: { id: string; name: string }) => {
-    if (!window.confirm(`Xoá chủ đề “${tag.name}”? Video vẫn giữ nguyên, chỉ bỏ chủ đề này.`)) return;
+  const removeTag = async () => {
+    if (!deleting) return;
+    setRemoving(true);
     try {
-      await deleteGroupTag({ groupId, tagId: tag.id });
+      await deleteGroupTag({ groupId, tagId: deleting.id });
       refresh();
     } catch (err) {
       setResult(prev => prev && { ...prev, error: errorMessage(err) });
+    } finally {
+      setRemoving(false);
+      setDeleting(null);
     }
   };
 
@@ -466,7 +510,7 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
                   <td className="hidden sm:table-cell" />
                 </tr>
               ))}
-              {!loading && tags.map(tag => editing === tag.id ? (
+              {!loading && shownTags.map(tag => editing === tag.id ? (
                 <WideRow key={tag.id}>
                   <TagForm initial={{ name: tag.name, description: tag.description }} submitLabel="Lưu" busyLabel="Đang chia lại…"
                     onSubmit={saveTag(tag.id)} onCancel={() => setEditing(null)} />
@@ -477,13 +521,13 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
                   actions={canEdit && (
                     <div className="flex justify-end">
                       <button type="button" onClick={() => setEditing(tag.id)} aria-label={`Sửa chủ đề ${tag.name}`} title="Sửa" className={`${iconButton} hover:bg-[#F1F4FF] hover:text-[#7357FF]`}><Pencil size={14} /></button>
-                      <button type="button" onClick={() => void removeTag(tag)} aria-label={`Xoá chủ đề ${tag.name}`} title="Xoá" className={`${iconButton} hover:bg-rose-50 hover:text-rose-600`}><Trash2 size={14} /></button>
+                      <button type="button" onClick={() => setDeleting(tag)} aria-label={`Xoá chủ đề ${tag.name}`} title="Xoá" className={`${iconButton} hover:bg-rose-50 hover:text-rose-600`}><Trash2 size={14} /></button>
                     </div>
                   )}>
                   {canEdit && (
-                    <div className="mb-3 flex gap-2 sm:hidden">
-                      <button type="button" onClick={() => setEditing(tag.id)} className={textButton}><Pencil size={14} />Sửa</button>
-                      <button type="button" onClick={() => void removeTag(tag)} className={textButton}><Trash2 size={14} />Xoá</button>
+                    <div className="mb-3 flex justify-end gap-2 sm:hidden">
+                      <button type="button" onClick={() => setEditing(tag.id)} aria-label={`Sửa chủ đề ${tag.name}`} className={mobileButton}><Pencil size={16} /></button>
+                      <button type="button" onClick={() => setDeleting(tag)} aria-label={`Xoá chủ đề ${tag.name}`} className={mobileButton}><Trash2 size={16} /></button>
                     </div>
                   )}
                   {videosFor(tag.id)}
@@ -491,6 +535,15 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
               ))}
               {!loading && data && tags.length > 0 && (
                 <>
+                  {tags.length > ROWS && (
+                    <WideRow>
+                      <button type="button" onClick={() => setAllRows(!allRows)} aria-expanded={allRows}
+                        className="flex w-full items-center justify-center gap-1 text-xs font-semibold text-[#7357FF] hover:text-[#6042EC]">
+                        {allRows ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        {allRows ? "Thu gọn" : `Xem thêm ${tags.length - ROWS} chủ đề`}
+                      </button>
+                    </WideRow>
+                  )}
                   <TopicRow name="Khác" row={data.other} total={total} muted open={expanded === "other"} onToggle={() => toggleRow("other")}>
                     {videosFor("other")}
                   </TopicRow>
@@ -505,9 +558,16 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
           </table>
         </div>
       )}
-      {!badDates && tags.length > 0 && (
-        <p className="border-t border-[#E5EAF4] px-3 py-3 text-xs text-[#667085] sm:px-5">Lượt xem đến nay của video đăng trong khoảng đã chọn. Một video có thể thuộc nhiều chủ đề nên các % cộng lại có thể hơn 100%.</p>
-      )}
+      <ConfirmModal
+        isOpen={Boolean(deleting)}
+        onClose={() => setDeleting(null)}
+        onConfirm={() => void removeTag()}
+        isLoading={removing}
+        title="Xoá chủ đề"
+        description={`Xoá chủ đề “${deleting?.name}”? Video vẫn được giữ nguyên.`}
+        confirmText="Xoá"
+        cancelText="Huỷ"
+      />
     </section>
   );
 }

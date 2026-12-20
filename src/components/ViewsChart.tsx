@@ -86,7 +86,7 @@ function CustomTooltip({
     <div className="rounded-2xl border border-[#E5EAF4] bg-white p-3.5 shadow-xl">
       <p className="mb-2 text-xs font-bold text-[#667085]">{formatDate(String(label ?? ""))}</p>
       <div className="space-y-1.5">
-        {payload.map((entry, index) => (
+        {payload.filter((entry) => entry.value != null).map((entry, index) => (
           <div key={`${entry.name || "series"}-${index}`} className="flex items-center justify-between gap-4 text-xs">
             <div className="flex items-center gap-1.5 min-w-0">
               <div
@@ -120,17 +120,19 @@ export default function ViewsChart({ channels, groupId }: { channels: ChannelWit
       allDates.add(getDateKey(stat.date_str));
     });
   });
-  const sortedDates = Array.from(allDates).sort();
+  // Snapshots are kept per UTC day; the current one is unfinished and would draw a drop at the end of every line.
+  const today = new Date().toISOString().slice(0, 10);
+  const sortedDates = Array.from(allDates).filter((date) => date < today).sort();
   const recentDates = sortedDates.slice(-30);
 
   const chartData = recentDates.map((date) => {
-    const entry: Record<string, string | number> = {
+    const entry: Record<string, string | number | null> = {
       date,
       formattedDate: formatDate(date),
     };
     channels.forEach((channel) => {
       const stat = channel.dailyStats.find((s) => getDateKey(s.date_str) === date);
-      entry[channel.id] = Math.max(0, stat?.views_change ?? 0);
+      entry[channel.id] = stat ? Math.max(0, stat.views_change) : null;
     });
     return entry;
   });
@@ -187,6 +189,7 @@ export default function ViewsChart({ channels, groupId }: { channels: ChannelWit
                   name={channel.title}
                   stroke={CHANNEL_COLORS[index % CHANNEL_COLORS.length]}
                   strokeWidth={2.2}
+                  connectNulls
                   dot={false}
                   activeDot={{ r: 4.5, strokeWidth: 0 }}
                 />

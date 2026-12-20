@@ -3,6 +3,7 @@ import prisma, { getDatabaseUrl } from "./lib/prisma";
 import { dueUpdateDay } from "./lib/dailySchedule";
 import { enqueueUpdates, WORKER_LOCK } from "./lib/updateQueue";
 import { nextUpdateTask, processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
+import { runChannelImportLoop } from "./lib/channelImport";
 import { runGroupTagLoops } from "./lib/groupTags/worker";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -28,6 +29,8 @@ async function main() {
   await pulse();
   // Group tags (embeddings + AI check) use the local GPU, so they run beside the stats queue instead of blocking it.
   const groupTags = runGroupTagLoops(() => stopping);
+  // Links a user just added must not wait for a slow stats request.
+  const imports = runChannelImportLoop(() => stopping);
   try {
     while (!stopping) {
       const day = dueUpdateDay();
@@ -46,7 +49,7 @@ async function main() {
     }
   } finally {
     stopping = true;
-    await groupTags;
+    await Promise.all([groupTags, imports]);
     clearInterval(timer);
     await prisma.$disconnect();
     await lock.end();

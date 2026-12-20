@@ -79,6 +79,7 @@ model CompareGroup {
   channels  GroupChannel[]
   shares    CompareGroupShare[]
   tags      GroupTag[]
+  imports   ChannelImport[]
 
   @@map("compare_groups")
 }
@@ -187,6 +188,20 @@ model GroupChannel {
 
   @@id([groupId, channelId])
   @@map("group_channels")
+}
+
+model ChannelImport {
+  id        String       @id @default(cuid())
+  groupId   String
+  url       String
+  status    String       @default("WAITING") // WAITING | DONE | EXISTS | FAILED
+  message   String?
+  createdAt DateTime     @default(now())
+  group     CompareGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, url])
+  @@index([status, createdAt])
+  @@map("channel_imports")
 }
 
 model DailyStat {

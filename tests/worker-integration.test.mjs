@@ -127,6 +127,39 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     assert.equal((await taskB()).stage, 'VIDEOS');
     [channelApi.getChannelStats, vidiqApi.getVidiqStats] = real;
     await prisma.updateJob.deleteMany();
+    // Links added by a user: kept in order, one bad link does not stop the rest, and "@b" is not "@bb".
+    const { queueChannelImports, importNextChannel } = require('../.worker/lib/channelImport.js');
+    const user = await prisma.user.create({ data: { email: 'a@example.test' } });
+    const group = await prisma.compareGroup.create({ data: { name: 'g', userId: user.id } });
+    await prisma.channel.create({ data: { id: 'bb', channel_id: 'UCbb', channel_url: 'https://www.youtube.com/@Bb', title: 'bb' } });
+    const realGet = youtube.youtubeGet, asked = [];
+    youtube.youtubeGet = async (_resource, params) => {
+      asked.push(params.forHandle);
+      if (params.forHandle === '@down') throw new Error('network');
+      return params.forHandle.toLowerCase() === '@b' ? { items: [{ id: 'UCb', snippet: { title: 'b', thumbnails: {} }, statistics: { viewCount: '3' } }] } : {};
+    };
+    const imports = async () => (await prisma.channelImport.findMany({ orderBy: { createdAt: 'asc' } })).map(x => `${x.url.split('/').pop()} ${x.status}`);
+    assert.equal(await queueChannelImports(group.id, ['youtube.com/@b', 'https://m.youtube.com/@B?x=1', 'https://example.com/@x', '@x', 'https://www.youtube.com/@missing/videos', 'youtube.com/@down', 'youtube.com/@bb']), 4);
+    while (await importNextChannel());
+    assert.deepEqual(await imports(), ['@B DONE', '@missing FAILED', '@down FAILED', '@bb DONE']);
+    assert.deepEqual(asked, ['@B', '@missing', '@down']);
+    youtube.youtubeGet = realGet;
+    assert.equal(await prisma.groupChannel.count({ where: { groupId: group.id } }), 2);
+    await queueChannelImports(group.id, ['youtube.com/@bb']);
+    while (await importNextChannel());
+    assert.deepEqual(await imports(), ['@bb EXISTS']);
+    // A saved channel with its videos is linked without reading them all again.
+    await prisma.updateTask.deleteMany();
+    await prisma.groupChannel.deleteMany({ where: { channelId: 'bb' } });
+    await prisma.channelVideoSync.create({ data: { channelId: 'bb', status: 'COMPLETED', completedAt: new Date() } });
+    await queueChannelImports(group.id, ['youtube.com/@bb']);
+    while (await importNextChannel());
+    assert.deepEqual(await imports(), ['@bb DONE']);
+    assert.equal(await prisma.updateTask.count(), 0);
+    await queueChannelImports(group.id, ['youtube.com/@one']);
+    await prisma.compareGroup.delete({ where: { id: group.id } });
+    assert.equal(await importNextChannel(), false);
+    await prisma.updateJob.deleteMany();
     // Independent transport instances share the database gate across endpoints.
     const originalFetch = globalThis.fetch;
     const transportPath = require.resolve('../.worker/lib/services/vidiqRateLimit.js');

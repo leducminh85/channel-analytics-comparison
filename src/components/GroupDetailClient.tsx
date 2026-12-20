@@ -1,11 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Plus, BarChart2, Film, ChevronUp, X, Tags, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Plus, BarChart2, Film, Tags, ShieldCheck } from "lucide-react";
 import GroupActionMenu from "@/components/GroupActionMenu";
-import AddChannelForm from "@/components/AddChannelForm";
-import ChannelSetupStatus, { useChannelSetup } from "@/components/ChannelSetupStatus";
+import AddChannelModal from "@/components/AddChannelModal";
+import AddChannelProgress, { useAddChannels } from "@/components/AddChannelProgress";
 import CompareTable from "@/components/CompareTable";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
 import GroupTagsPanel from "@/components/GroupTagsPanel";
@@ -67,7 +67,8 @@ export default function GroupDetailClient({
   const [activeTab, setActiveTab] = useState<"overview" | "videos" | "topics">("overview");
   const [isAddChannelOpen, setIsAddChannelOpen] = useState(false);
 
-  const setup = useChannelSetup(group.id, channels.map(channel => channel.id).join());
+  const { progress, add, dismiss } = useAddChannels(group.id);
+  const closeAddChannel = useCallback(() => setIsAddChannelOpen(false), []);
 
   const { Icon, gradient } = getGroupVisual(group);
   const hasMonthlyStats = channels.some((c) => c.monthlyStats && c.monthlyStats.length > 0);
@@ -123,24 +124,11 @@ export default function GroupDetailClient({
             {group.canEdit && (
               <button
                 type="button"
-                onClick={() => setIsAddChannelOpen((prev) => !prev)}
-                className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all ${
-                  isAddChannelOpen
-                    ? "border border-[#E5EAF4] bg-white text-[#20263A] hover:bg-[#F7F9FF]"
-                    : "bg-[#7357FF] text-white shadow-xs shadow-[#7357FF]/20 hover:bg-[#6042EC]"
-                }`}
+                onClick={() => setIsAddChannelOpen(true)}
+                className="flex items-center gap-1.5 rounded-xl bg-[#7357FF] px-3.5 py-2 text-xs font-semibold text-white shadow-xs shadow-[#7357FF]/20 transition-all hover:bg-[#6042EC]"
               >
-                {isAddChannelOpen ? (
-                  <>
-                    <ChevronUp className="h-3.5 w-3.5" />
-                    Thu gọn form
-                  </>
-                ) : (
-                  <>
-                    <Plus className="h-3.5 w-3.5" />
-                    Thêm kênh
-                  </>
-                )}
+                <Plus className="h-3.5 w-3.5" />
+                Thêm kênh
               </button>
             )}
 
@@ -161,24 +149,14 @@ export default function GroupDetailClient({
         </div>
       </div>
 
-      {/* Collapsible Add Channel Form */}
       {group.canEdit && isAddChannelOpen && (
-        <div className="relative rounded-2xl border border-[#D7CCFF] bg-white p-1 shadow-sm animate-in fade-in zoom-in-98 duration-200">
-          <div className="absolute right-4 top-4 z-10">
-            <button
-              type="button"
-              onClick={() => setIsAddChannelOpen(false)}
-              className="rounded-lg p-1 text-[#667085] hover:bg-[#F1F4FF] hover:text-[#20263A]"
-              title="Đóng"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-          <AddChannelForm groupId={group.id} />
-        </div>
+        <AddChannelModal
+          problems={progress.problems}
+          onSubmit={links => { closeAddChannel(); void add(links); }}
+          onClose={closeAddChannel}
+        />
       )}
-
-      <ChannelSetupStatus setup={setup} />
+      <AddChannelProgress progress={progress} onReview={() => setIsAddChannelOpen(true)} onDismiss={dismiss} />
 
       {/* Primary Area Tabs: 1) Tổng quan & So sánh, 2) Thư viện video, 3) Chủ đề */}
       <div className="-mx-4 overflow-x-auto border-b border-[#E5EAF4] px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
@@ -240,11 +218,12 @@ export default function GroupDetailClient({
           channels={channels}
           groupId={group.id}
           canEdit={group.canEdit}
-          pendingIds={setup.map(channel => channel.id)}
+          loading={progress.loading}
+          waiting={progress.waiting}
         />
 
         {/* Empty state prompt to add channel */}
-        {channels.length === 0 && group.canEdit && !isAddChannelOpen && (
+        {channels.length === 0 && group.canEdit && !progress.waiting.length && (
           <div className="flex justify-center -mt-2">
             <button
               type="button"
@@ -283,7 +262,7 @@ export default function GroupDetailClient({
 
       {/* Tab 3: Chủ đề (mounted only while open so it queries lazily) */}
       {activeTab === "topics" && (
-        <GroupTagsPanel channels={channels} groupId={group.id} adding={setup.some(channel => channel.step !== "retry")} />
+        <GroupTagsPanel channels={channels} groupId={group.id} adding={progress.waiting.length > 0 || progress.loading.some(channel => !channel.retrying)} />
       )}
     </div>
   );

@@ -12,6 +12,7 @@ import {
   ExternalLink,
   Trash2,
   Download,
+  LoaderCircle,
 } from "lucide-react";
 import { removeChannelFromGroup } from "@/app/actions/channelActions";
 import { useState, useTransition, useMemo } from "react";
@@ -57,21 +58,33 @@ function hasVidiqData(channel: Channel): boolean {
   return Boolean(channel.dailyStats?.length || channel.monthlyStats?.length);
 }
 
+function WaitingPill() {
+  return <span className="shrink-0 whitespace-nowrap rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-500">Đang chờ</span>;
+}
+
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
+
+const NONE_LOADING: { id: string; retrying: boolean }[] = [];
+const NONE_WAITING: string[] = [];
+/** Links in line shown as rows of their own; the rest is one line. */
+const WAITING_ROWS = 5;
 
 export default function CompareTable({
   channels,
   groupId,
   canEdit = true,
-  pendingIds = [],
+  loading = NONE_LOADING,
+  waiting = NONE_WAITING,
 }: {
   channels: Channel[];
   groupId: string;
   canEdit?: boolean;
   /** New channels whose numbers are still being fetched. */
-  pendingIds?: string[];
+  loading?: { id: string; retrying: boolean }[];
+  /** Links still in line to be added. */
+  waiting?: string[];
 }) {
   const [isPending, startTransition] = useTransition();
   const [deletingChannel, setDeletingChannel] = useState<{ id: string; title: string } | null>(null);
@@ -91,9 +104,15 @@ export default function CompareTable({
     }
   };
 
+  const loadingState = useMemo(() => new Map(loading.map(channel => [channel.id, channel.retrying])), [loading]);
   const sortedChannels = useMemo(() => {
-    if (!sortKey || !sortDir) return channels;
+    // New channels stay on top until their growth numbers give them a place in the order.
+    const isNew = (channel: Channel) => !hasVidiqData(channel) && loadingState.get(channel.id) === false;
+    const newFirst = (a: Channel, b: Channel) => Number(isNew(b)) - Number(isNew(a));
+    if (!sortKey || !sortDir) return [...channels].sort(newFirst);
     return [...channels].sort((a, b) => {
+      const first = newFirst(a, b);
+      if (first) return first;
       let aVal: number | string;
       let bVal: number | string;
       if (sortKey === "title") {
@@ -107,7 +126,7 @@ export default function CompareTable({
       if (aVal > bVal) return sortDir === "asc" ? 1 : -1;
       return 0;
     });
-  }, [channels, sortKey, sortDir]);
+  }, [channels, sortKey, sortDir, loadingState]);
 
   const hasHiddenChannels = channels.length > 8;
   // Expanded, the list still grows 30 rows at a time as the user scrolls.
@@ -124,8 +143,11 @@ export default function CompareTable({
   }, [channels]);
 
   // "0" would read as a real number while a new channel waits for its growth data.
+  const isLoading = (channel: Channel) => !hasVidiqData(channel) && loadingState.has(channel.id);
   const views30Days = (channel: Channel) =>
-    !hasVidiqData(channel) && pendingIds.includes(channel.id) ? "Đang lấy…" : formatNumber(channel.views30Days);
+    !isLoading(channel) ? formatNumber(channel.views30Days)
+      : loadingState.get(channel.id) ? "Đang thử lại" : "Đang lấy…";
+  const moreWaiting = waiting.length - WAITING_ROWS;
 
   const handleConfirmDelete = () => {
     if (!deletingChannel) return;
@@ -162,7 +184,7 @@ export default function CompareTable({
     URL.revokeObjectURL(url);
   };
 
-  if (channels.length === 0) {
+  if (channels.length === 0 && !waiting.length) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[#CBD5E1] bg-white py-14 px-4 shadow-xs">
         <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#F1F4FF] text-[#667085]">
@@ -261,6 +283,12 @@ export default function CompareTable({
           />
         </div>
         <ul className="divide-y divide-[#F1F4FF]">
+          {waiting.slice(0, WAITING_ROWS).map(link => (
+            <li key={link} className="flex items-center gap-3 px-4 py-3 text-sm text-[#98A2B3]">
+              <span className="min-w-0 flex-1 truncate">{link}</span><WaitingPill />
+            </li>
+          ))}
+          {moreWaiting > 0 && <li className="px-4 py-3 text-xs text-[#667085]">và {moreWaiting} link khác đang chờ</li>}
           {visibleChannels.map((channel) => {
             const isBest = best30Id === channel.id && channels.length >= 2;
             return (
@@ -293,7 +321,7 @@ export default function CompareTable({
                     }`}
                     title={`Views 30 ngày: ${channel.views30Days.toLocaleString("vi-VN")}`}
                   >
-                    <TrendingUp className="h-3 w-3" />
+                    {isLoading(channel) ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <TrendingUp className="h-3 w-3" />}
                     {views30Days(channel)}
                   </span>
                   {canEdit && (
@@ -352,6 +380,14 @@ export default function CompareTable({
             </tr>
           </thead>
           <tbody className="divide-y divide-[#F1F4FF]">
+            {waiting.slice(0, WAITING_ROWS).map(link => (
+              <tr key={link} className="text-xs text-[#98A2B3]">
+                <td colSpan={4} className="truncate px-5 py-3.5">{link}</td>
+                <td className="px-4 py-3.5 text-right"><WaitingPill /></td>
+                {canEdit && <td />}
+              </tr>
+            ))}
+            {moreWaiting > 0 && <tr><td colSpan={6} className="px-5 py-3 text-xs text-[#667085]">và {moreWaiting} link khác đang chờ</td></tr>}
             {visibleChannels.map((channel) => {
               const isBest = best30Id === channel.id && channels.length >= 2;
               return (
@@ -433,7 +469,7 @@ export default function CompareTable({
                       }`}
                       title={channel.views30Days.toLocaleString("vi-VN")}
                     >
-                      <TrendingUp className="h-3 w-3" />
+                      {isLoading(channel) ? <LoaderCircle className="h-3 w-3 animate-spin" /> : <TrendingUp className="h-3 w-3" />}
                       {views30Days(channel)}
                     </span>
                   </td>
