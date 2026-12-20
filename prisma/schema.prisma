@@ -254,6 +254,7 @@ model UpdateTask {
   metricCursor String @default("")
   fullUpdate Boolean @default(true)
   statsComplete Boolean @default(false)
+  priority    Int @default(0) // above 0: someone is waiting for it, so it goes ahead of the daily run
   processed   Int @default(0)
   attempts    Int @default(0)
   availableAt DateTime @default(now())

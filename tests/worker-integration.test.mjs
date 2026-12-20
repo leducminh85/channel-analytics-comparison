@@ -21,11 +21,13 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
   try {
     const testUrl = new URL(url); testUrl.pathname = '/' + name;
     process.env.DATABASE_URL = testUrl.toString();
+    const own = new Client({ connectionString: testUrl.toString() });
+    await own.connect(); await own.query('CREATE EXTENSION IF NOT EXISTS vector'); await own.end();
     const setup = spawnSync(process.execPath, [path.resolve('node_modules/prisma/build/index.js'), 'db', 'push'], { env: process.env, encoding: 'utf8', windowsHide: true });
     assert.equal(setup.status, 0, setup.stderr);
     prisma = require('../.worker/lib/prisma.js').default;
     const { enqueueUpdates, WORKER_LOCK } = require('../.worker/lib/updateQueue.js');
-    let { processUpdateTask, finishJobIfReady } = require('../.worker/lib/updateProcessor.js');
+    let { nextUpdateTask, processUpdateTask, finishJobIfReady } = require('../.worker/lib/updateProcessor.js');
     await prisma.channel.create({ data: { id: 'channel-a', channel_id: 'youtube-a', channel_url: 'https://youtube.com/channel/youtube-a', title: 'Test', youtubeUpdatedAt: new Date(), vidiqUpdatedAt: new Date() } });
     const batches = await Promise.all(Array.from({ length: 6 }, (_,i) => enqueueUpdates(i % 2 ? 'MANUAL' : 'DAILY', undefined, i % 2 ? undefined : '2026-10-19')));
     assert.equal(new Set(batches.map(x => x.jobId)).size, 1);
@@ -63,6 +65,68 @@ test('durable queue: concurrent enqueue, checkpoints, retry, restart and global 
     await finishJobIfReady(jobId);
     assert.equal((await prisma.updateJob.findUniqueOrThrow({ where: { id: jobId } })).status, 'COMPLETED');
     assert.equal((await enqueueUpdates('DAILY', undefined, '2026-10-19')).jobId, jobId);
+    // A channel someone just added goes ahead of a running daily job, videos before stats.
+    await prisma.channel.createMany({ data: ['b', 'c'].map(x => ({ id: 'channel-' + x, channel_id: 'youtube-' + x, channel_url: 'https://youtube.com/channel/youtube-' + x, title: x })) });
+    const daily = await enqueueUpdates('DAILY', undefined, '2026-10-22');
+    await prisma.channel.create({ data: { id: 'channel-new', channel_id: 'youtube-new', channel_url: 'https://youtube.com/channel/youtube-new', title: 'New' } });
+    assert.equal((await enqueueUpdates('ADD', ['channel-new'])).jobId, daily.jobId);
+    youtube.fetchVideoPage = async (_id, token) => ({ playlistId: 'uploads', nextPageToken: token ? '' : 'page2', videos: [{ id: token ? 'new-b' : 'new-a', title: 'Video', description: '', durationSeconds: 300, viewCount: 1n, syncedAt: new Date() }] });
+    for (const stage of ['VIDEOS', 'VIDEOS', 'METRICS', 'LAST_STATS']) {
+      const next = await nextUpdateTask();
+      assert.equal(next.channelId, 'channel-new');
+      assert.equal(next.stage, stage);
+      if (stage !== 'LAST_STATS') await processUpdateTask(next);
+    }
+    assert.ok((await prisma.channelVideoSync.findUniqueOrThrow({ where: { channelId: 'channel-new' } })).completedAt);
+    await prisma.channel.update({ where: { id: 'channel-new' }, data: { youtubeUpdatedAt: new Date(), vidiqUpdatedAt: new Date() } });
+    await processUpdateTask(await nextUpdateTask());
+    assert.equal((await prisma.updateTask.findFirstOrThrow({ where: { channelId: 'channel-new' } })).status, 'COMPLETED');
+    assert.notEqual((await nextUpdateTask()).channelId, 'channel-new');
+    // A job stuck on long retries does not hold back the next day's job.
+    await prisma.updateTask.updateMany({ where: { jobId: daily.jobId }, data: { availableAt: new Date(Date.now() + 3600000) } });
+    const following = await enqueueUpdates('DAILY', undefined, '2026-10-23');
+    assert.equal((await nextUpdateTask()).jobId, following.jobId);
+    // A changed title drops the stored embedding so the video is read again; an unchanged one keeps it.
+    await prisma.updateJob.deleteMany();
+    const vec = '[' + Array(1024).fill(0.03125).join(',') + ']';
+    for (const id of ['new-a', 'new-b']) await prisma.$executeRaw`INSERT INTO video_embeddings ("videoId", model, vec) VALUES (${id}, 'x', ${vec}::halfvec)`;
+    await enqueueUpdates('VIDEO', ['channel-new'], undefined, true);
+    youtube.fetchVideoPage = async () => ({ playlistId: 'uploads', nextPageToken: '', videos: [['new-a', 'New title'], ['new-b', 'Video']].map(([id, title]) => ({ id, title, description: '', durationSeconds: 300, viewCount: 9n, syncedAt: new Date() })) });
+    await processUpdateTask(await nextUpdateTask());
+    assert.deepEqual((await prisma.videoEmbedding.findMany({ select: { videoId: true } })).map(x => x.videoId), ['new-b']);
+    await prisma.updateJob.deleteMany();
+    // During the VidIQ gap the worker fetches video lists; stats wait, and take the first turn after it.
+    await enqueueUpdates('DAILY', undefined, '2026-10-24');
+    await prisma.updateTask.updateMany({ where: { channelId: 'channel-c' }, data: { stage: 'VIDEOS', statsComplete: true, updatedAt: new Date() } });
+    const gap = until => prisma.apiCooldown.upsert({ where: { key: 'vidiq-global-request' }, create: { key: 'vidiq-global-request', until }, update: { until } });
+    await gap(new Date(Date.now() + 30000));
+    assert.equal((await nextUpdateTask()).channelId, 'channel-c');
+    await gap(new Date(0));
+    assert.equal((await nextUpdateTask()).stage, 'STATS');
+    // YouTube and VidIQ run at the same time; one failing keeps the other's numbers, and only it is retried.
+    const channelApi = require('../.worker/lib/services/youtube.js'), vidiqApi = require('../.worker/lib/services/vidiq.js');
+    const real = [channelApi.getChannelStats, vidiqApi.getVidiqStats];
+    const calls = [];
+    const slow = async (name, result) => { calls.push(name); await new Promise(resolve => setTimeout(resolve, 400)); if (result instanceof Error) throw result; return result; };
+    channelApi.getChannelStats = () => slow('youtube', { title: 'B2', logo_url: null, subscriberCount: 5, videoCount: 1, viewCount: 9 });
+    vidiqApi.getVidiqStats = () => slow('vidiq', new Error('down'));
+    const taskB = () => prisma.updateTask.findFirstOrThrow({ where: { channelId: 'channel-b' } });
+    let began = Date.now();
+    await processUpdateTask(await taskB());
+    assert.ok(Date.now() - began < 750, `Took ${Date.now() - began}ms`);
+    let b = await prisma.channel.findUniqueOrThrow({ where: { id: 'channel-b' } });
+    assert.equal(b.subscriberCount, 5);
+    assert.equal(b.lastUpdateStatus, 'VIDIQ_FAILED');
+    assert.equal((await taskB()).statsComplete, false);
+    vidiqApi.getVidiqStats = () => slow('vidiq', { views30Days: 7, dailyStats: [], monthlyStats: [] });
+    await processUpdateTask(await taskB());
+    assert.deepEqual(calls, ['youtube', 'vidiq', 'vidiq']);
+    b = await prisma.channel.findUniqueOrThrow({ where: { id: 'channel-b' } });
+    assert.equal(Number(b.views30Days), 7);
+    assert.equal(b.lastUpdateStatus, 'SUCCESS');
+    assert.equal((await taskB()).stage, 'VIDEOS');
+    [channelApi.getChannelStats, vidiqApi.getVidiqStats] = real;
+    await prisma.updateJob.deleteMany();
     // Independent transport instances share the database gate across endpoints.
     const originalFetch = globalThis.fetch;
     const transportPath = require.resolve('../.worker/lib/services/vidiqRateLimit.js');

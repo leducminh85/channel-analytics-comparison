@@ -23,8 +23,12 @@ async function authorize(groupId: string, write = false) {
   if (!userId) throw new Error("Vui lòng đăng nhập.");
   const role = await getGroupAccess(groupId, userId);
   if (write ? role !== "OWNER" : !role && !isAdminSession(session)) throw new Error("Không có quyền");
-  const links = await prisma.groupChannel.findMany({ where: { groupId }, select: { channelId: true } });
-  return { canEdit: role === "OWNER", channelIds: links.map(link => link.channelId) };
+  const links = await prisma.groupChannel.findMany({ where: { groupId }, select: { channelId: true, assignedAt: true } });
+  return {
+    canEdit: role === "OWNER",
+    channelIds: links.map(link => link.channelId),
+    lastAdded: links.reduce((last, link) => Math.max(last, link.assignedAt.getTime()), 0),
+  };
 }
 
 function scopeChannels(channelIds: string[], channelId?: string) {
@@ -94,7 +98,8 @@ export async function getGroupTagOverview(input: Scope) {
         id: tag.id,
         name: tag.name,
         description: tag.description,
-        ready: Boolean(tag.matchedAt),
+        // A channel that joined after the last sort is sorted within seconds by the worker.
+        ready: Boolean(tag.matchedAt && tag.matchedAt.getTime() >= access.lastAdded),
         videos: row?.videos ?? 0,
         views: Number(row?.views ?? 0),
       };

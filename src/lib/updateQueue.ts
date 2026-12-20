@@ -18,9 +18,14 @@ export async function enqueueUpdates(source: string, channelIds?: string[], day?
     const joined = Boolean(job);
     if (!job) job = await tx.updateJob.create({ data: { id: randomUUID(), source } });
     const channels = await tx.channel.findMany({ where: channelIds ? { id: { in: channelIds } } : {}, select: { id: true } });
+    // Named channels: someone is waiting. They go first, and their video list before the paced VidIQ numbers.
+    const priority = channelIds ? 1 : 0;
     await tx.updateTask.createMany({ data: channels.map(channel => ({
-      id: randomUUID(), jobId: job.id, channelId: channel.id, stage: videosOnly ? "VIDEOS" : "STATS", fullUpdate: !videosOnly,
+      id: randomUUID(), jobId: job.id, channelId: channel.id, stage: videosOnly || priority ? "VIDEOS" : "STATS", fullUpdate: !videosOnly, priority,
     })), skipDuplicates: true });
+    if (priority) await tx.updateTask.updateMany({ where: {
+      jobId: job.id, channelId: { in: channels.map(c => c.id) }, status: "QUEUED", priority: 0,
+    }, data: { priority } });
     // Upgrade video-only requests without discarding their saved video checkpoints.
     if (!videosOnly) await tx.updateTask.updateMany({ where: {
       jobId: job.id, channelId: { in: channels.map(c => c.id) }, fullUpdate: false,

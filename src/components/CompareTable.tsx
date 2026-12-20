@@ -65,10 +65,13 @@ export default function CompareTable({
   channels,
   groupId,
   canEdit = true,
+  pendingIds = [],
 }: {
   channels: Channel[];
   groupId: string;
   canEdit?: boolean;
+  /** New channels whose numbers are still being fetched. */
+  pendingIds?: string[];
 }) {
   const [isPending, startTransition] = useTransition();
   const [deletingChannel, setDeletingChannel] = useState<{ id: string; title: string } | null>(null);
@@ -119,6 +122,10 @@ export default function CompareTable({
     if (channels.length < 2) return null;
     return channels.reduce((best, ch) => (ch.views30Days > best.views30Days ? ch : best), channels[0]).id;
   }, [channels]);
+
+  // "0" would read as a real number while a new channel waits for its growth data.
+  const views30Days = (channel: Channel) =>
+    !hasVidiqData(channel) && pendingIds.includes(channel.id) ? "Đang lấy…" : formatNumber(channel.views30Days);
 
   const handleConfirmDelete = () => {
     if (!deletingChannel) return;
@@ -287,7 +294,7 @@ export default function CompareTable({
                     title={`Views 30 ngày: ${channel.views30Days.toLocaleString("vi-VN")}`}
                   >
                     <TrendingUp className="h-3 w-3" />
-                    {formatNumber(channel.views30Days)}
+                    {views30Days(channel)}
                   </span>
                   {canEdit && (
                     <ActionMenu
@@ -427,7 +434,7 @@ export default function CompareTable({
                       title={channel.views30Days.toLocaleString("vi-VN")}
                     >
                       <TrendingUp className="h-3 w-3" />
-                      {formatNumber(channel.views30Days)}
+                      {views30Days(channel)}
                     </span>
                   </td>
 

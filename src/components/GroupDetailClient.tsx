@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, Plus, BarChart2, Film, ChevronUp, X, Tags, ShieldCheck } from "lucide-react";
 import GroupActionMenu from "@/components/GroupActionMenu";
 import AddChannelForm from "@/components/AddChannelForm";
+import ChannelSetupStatus, { useChannelSetup } from "@/components/ChannelSetupStatus";
 import CompareTable from "@/components/CompareTable";
 import ChannelVideoLibrary from "@/components/ChannelVideoLibrary";
 import GroupTagsPanel from "@/components/GroupTagsPanel";
@@ -65,6 +66,8 @@ export default function GroupDetailClient({
 }: GroupDetailClientProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "videos" | "topics">("overview");
   const [isAddChannelOpen, setIsAddChannelOpen] = useState(false);
+
+  const setup = useChannelSetup(group.id, channels.map(channel => channel.id).join());
 
   const { Icon, gradient } = getGroupVisual(group);
   const hasMonthlyStats = channels.some((c) => c.monthlyStats && c.monthlyStats.length > 0);
@@ -175,6 +178,8 @@ export default function GroupDetailClient({
         </div>
       )}
 
+      <ChannelSetupStatus setup={setup} />
+
       {/* Primary Area Tabs: 1) Tổng quan & So sánh, 2) Thư viện video, 3) Chủ đề */}
       <div className="-mx-4 overflow-x-auto border-b border-[#E5EAF4] px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
         <div className="flex items-center gap-1 sm:gap-2">
@@ -235,6 +240,7 @@ export default function GroupDetailClient({
           channels={channels}
           groupId={group.id}
           canEdit={group.canEdit}
+          pendingIds={setup.map(channel => channel.id)}
         />
 
         {/* Empty state prompt to add channel */}
@@ -277,7 +283,7 @@ export default function GroupDetailClient({
 
       {/* Tab 3: Chủ đề (mounted only while open so it queries lazily) */}
       {activeTab === "topics" && (
-        <GroupTagsPanel channels={channels} groupId={group.id} />
+        <GroupTagsPanel channels={channels} groupId={group.id} adding={setup.some(channel => channel.step !== "retry")} />
       )}
     </div>
   );

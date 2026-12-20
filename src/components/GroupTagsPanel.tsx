@@ -289,7 +289,9 @@ function TopicRow({ name, title, row, total, muted, pending, open, onToggle, act
 }
 
 /** The group's own tags: the owner types them in, videos of the group's channels are sorted into them. */
-export default function GroupTagsPanel({ channels, groupId }: { channels: PanelChannel[]; groupId: string }) {
+/** `adding`: new channels are still bringing in videos, so the numbers keep refreshing. */
+export default function GroupTagsPanel({ channels, groupId, adding = false }: { channels: PanelChannel[]; groupId: string; adding?: boolean }) {
+  const channelKey = channels.map(channel => channel.id).join();
   const [months, setMonths] = useState(1);
   const [dates, setDates] = useState({ start: "", end: "" });
   const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: "views", up: false });
@@ -317,10 +319,10 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
       .then(value => { if (!cancelled) setResult({ key, data: value, error: "" }); })
       .catch(err => { if (!cancelled) setResult(prev => ({ key, data: prev?.key === key ? prev.data : null, error: errorMessage(err) })); });
     return () => { cancelled = true; };
-  }, [filter, badDates, tick]);
+  }, [filter, badDates, tick, channelKey]);
 
   // While videos are still being prepared, the numbers refresh on their own.
-  const working = Boolean(data && (data.scope.embedded < data.scope.videos || data.tags.some(tag => !tag.ready)));
+  const working = adding || Boolean(data && (data.scope.embedded < data.scope.videos || data.tags.some(tag => !tag.ready)));
   useEffect(() => {
     if (!working) return;
     const timer = setInterval(refresh, 8000);

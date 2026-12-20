@@ -2,7 +2,7 @@ import pg from "pg";
 import prisma, { getDatabaseUrl } from "./lib/prisma";
 import { dueUpdateDay } from "./lib/dailySchedule";
 import { enqueueUpdates, WORKER_LOCK } from "./lib/updateQueue";
-import { processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
+import { nextUpdateTask, processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
 import { runGroupTagLoops } from "./lib/groupTags/worker";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -32,14 +32,17 @@ async function main() {
     while (!stopping) {
       const day = dueUpdateDay();
       if (day && process.env.DAILY_UPDATES_ENABLED !== "false") await enqueueUpdates("DAILY", undefined, day);
-      const job = await prisma.updateJob.findFirst({ where: { status: { in: ["QUEUED", "RUNNING"] } }, orderBy: { createdAt: "asc" } });
-      if (job) {
-        await prisma.updateJob.update({ where: { id: job.id }, data: { status: "RUNNING" } });
-        const task = await prisma.updateTask.findFirst({ where: { jobId: job.id, status: "QUEUED", availableAt: { lte: new Date() } }, orderBy: [{ updatedAt: "asc" }, { id: "asc" }] });
-        if (task) await processUpdateTask(task);
-        await finishJobIfReady(job.id);
+      const task = await nextUpdateTask();
+      if (task) {
+        await prisma.updateJob.updateMany({ where: { id: task.jobId, status: "QUEUED" }, data: { status: "RUNNING" } });
+        await processUpdateTask(task);
+        await finishJobIfReady(task.jobId);
+      } else {
+        const jobs = await prisma.updateJob.findMany({ where: { status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } });
+        for (const job of jobs) await finishJobIfReady(job.id);
       }
-      await pause(2000);
+      // YouTube's API is limited by its daily quota, not by speed, and VidIQ keeps its own gap: rest only when idle.
+      await pause(task ? 100 : 2000);
     }
   } finally {
     stopping = true;

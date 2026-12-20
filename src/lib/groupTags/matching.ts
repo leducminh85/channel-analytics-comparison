@@ -191,7 +191,10 @@ export async function matchNewVideos(videoIds: string[]) {
   if (!tags.length) return 0;
   for (let attempt = 1; ; attempt++) {
     try {
-      return await prisma.$executeRaw`
+      // A video embedded again (its title changed) first leaves the topics it was sorted into before.
+      const [, added] = await prisma.$transaction([
+        prisma.$executeRaw`DELETE FROM "group_video_tags" WHERE "source" = 'AUTO' AND "videoId" = ANY(${videoIds})`,
+        prisma.$executeRaw`
         INSERT INTO "group_video_tags" ("tagId", "videoId", "score", "state", "source", "updatedAt")
         SELECT t."id", e."videoId", -(e."vec" <#> t."vec"), 'MATCH', 'AUTO', now()
         FROM "group_tags" t
@@ -199,7 +202,9 @@ export async function matchNewVideos(videoIds: string[]) {
         JOIN "channel_videos" v ON v."channelId" = gc."channelId" AND v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS}
         JOIN "video_embeddings" e ON e."videoId" = v."id"
         WHERE t."id" = ANY(${tags.map(tag => tag.id)}) AND t."vec" IS NOT NULL AND v."id" = ANY(${videoIds}) AND (-(e."vec" <#> t."vec") >= t."threshold" OR v."title" ~* t."pattern")
-        ON CONFLICT ("tagId", "videoId") DO NOTHING`;
+        ON CONFLICT ("tagId", "videoId") DO NOTHING`,
+      ]);
+      return added;
     } catch (error) {
       // A tag being re-sorted at the same moment can deadlock this insert; it is safe to run again.
       if (attempt >= 3 || !/deadlock/i.test(String((error as Error).message) + JSON.stringify((error as { cause?: unknown }).cause ?? ""))) throw error;

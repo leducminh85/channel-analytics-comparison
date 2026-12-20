@@ -19,7 +19,7 @@ type ImportMode = "text" | "image" | "excel";
 const CHANNEL_IMPORT_DELAY_MS = 3000;
 
 const modeOptions: Array<{ mode: ImportMode; label: string; icon: typeof LinkIcon }> = [
-  { mode: "text", label: "Dán đường dẫn", icon: LinkIcon },
+  { mode: "text", label: "Đường dẫn", icon: LinkIcon },
   { mode: "image", label: "Ảnh", icon: ImageIcon },
   { mode: "excel", label: "Excel", icon: FileSpreadsheet },
 ];
@@ -30,11 +30,6 @@ function getErrorMessage(error: unknown, fallback: string) {
 
 function delay(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function summarizeDetails(details: string[]) {
-  const visibleDetails = details.slice(0, 3).join("; ");
-  return details.length > 3 ? `${visibleDetails}; và ${details.length - 3} đường dẫn khác` : visibleDetails;
 }
 
 function extractYoutubeUrls(text: string) {
@@ -137,6 +132,7 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
   const [progressMessage, setProgressMessage] = useState("");
   const [ocrProgress, setOcrProgress] = useState<number | null>(null);
   const [isImporting, setIsImporting] = useState(false);
+  const [notAdded, setNotAdded] = useState<string[]>([]);
   const [isParsingImage, setIsParsingImage] = useState(false);
   const [isDraggingImage, setIsDraggingImage] = useState(false);
 
@@ -151,6 +147,7 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
   const resetFeedback = useCallback(() => {
     setError("");
     setNotice("");
+    setNotAdded([]);
     setProgressMessage("");
   }, []);
 
@@ -175,16 +172,14 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
     let added = 0;
     let skipped = 0;
     let failed = 0;
-    const skippedDetails: string[] = [];
-    const failedDetails: string[] = [];
+    const problems: string[] = [];
+    const failedUrls: string[] = [];
 
     for (const [index, url] of uniqueUrls.entries()) {
+      setProgressMessage(`Đang thêm kênh ${index + 1}/${uniqueUrls.length}: ${url.replace(/^https?:\/\/(www\.)?/, "")}`);
       if (index > 0) {
-        setProgressMessage(`Đợi 3 giây trước khi xử lý kênh tiếp theo...`);
         await delay(CHANNEL_IMPORT_DELAY_MS);
       }
-
-      setProgressMessage(`Đang xử lý ${index + 1}/${uniqueUrls.length}: ${url}`);
 
       try {
         const result = await importChannelsToGroup([url], groupId);
@@ -194,24 +189,24 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
           added += 1;
         } else if (item?.status === "skipped") {
           skipped += 1;
-          skippedDetails.push(`${url} (${item.message || "Bỏ qua"})`);
+          problems.push(`${url}: ${item.message || "Bỏ qua"}`);
         } else {
           failed += 1;
-          failedDetails.push(`${url} (${item?.message || "Không thể thêm kênh"})`);
+          failedUrls.push(url);
+          problems.push(`${url}: ${item?.message || "Không thể thêm kênh"}`);
         }
       } catch (error: unknown) {
         failed += 1;
-        failedDetails.push(`${url} (${getErrorMessage(error, "Không thể thêm kênh")})`);
+        failedUrls.push(url);
+        problems.push(`${url}: ${getErrorMessage(error, "Không thể thêm kênh")}`);
       }
     }
 
-    const parts = [`Đã thêm ${added} kênh`];
-    if (skipped) parts.push(`bỏ qua ${skipped}: ${summarizeDetails(skippedDetails)}`);
-    if (failed) parts.push(`lỗi ${failed}: ${summarizeDetails(failedDetails)}`);
-    setNotice(parts.join(", "));
+    if (added) setNotice(`Đã thêm ${added} kênh`);
+    setNotAdded(problems);
     setProgressMessage("");
 
-    return { added, skipped, failed };
+    return { added, skipped, failed, failedUrls };
   };
 
   const handleImport = async () => {
@@ -235,10 +230,9 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
       if (!activeUrls.length) return;
 
       const result = await importUrlsSequentially(activeUrls);
-      if (result.failed === 0) {
-        setRawText("");
-        setUrls([]);
-      }
+      // Only the links that failed stay in the box, ready to fix or try again.
+      setRawText(result.failedUrls.join("\n"));
+      setUrls([]);
     } catch (error: unknown) {
       setError(getErrorMessage(error, "Không thể thêm danh sách kênh"));
     } finally {
@@ -342,7 +336,7 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
               value={rawText}
               onChange={(event) => setTextAndUrls(event.target.value)}
               placeholder="Dán nhiều đường dẫn, mỗi dòng một kênh hoặc cả đoạn văn có chứa đường dẫn YouTube"
-              className="min-h-32 w-full resize-y rounded-xl border border-[#E5EAF4] bg-white py-3 pl-10 pr-4 text-xs text-[#20263A] placeholder:text-[#98A2B3] transition-colors focus:border-[#7357FF] focus:outline-none focus:ring-2 focus:ring-[#7357FF]/10"
+              className="min-h-32 w-full resize-y rounded-xl border border-[#E5EAF4] bg-white py-3 pl-10 pr-4 text-base sm:text-xs text-[#20263A] placeholder:text-[#98A2B3] transition-colors focus:border-[#7357FF] focus:outline-none focus:ring-2 focus:ring-[#7357FF]/10"
               disabled={isBusy}
             />
           </div>
@@ -476,6 +470,15 @@ export default function AddChannelForm({ groupId }: { groupId: string }) {
         <div className="mt-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-2 text-xs font-medium text-emerald-700">
           <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 break-words">{notice}</span>
+        </div>
+      )}
+
+      {notAdded.length > 0 && (
+        <div role="alert" className="mt-3 rounded-xl bg-amber-50 px-4 py-2.5 text-xs text-amber-900">
+          <p className="flex items-center gap-2 font-semibold"><AlertCircle className="h-3.5 w-3.5 shrink-0" />{notAdded.length} đường dẫn không được thêm</p>
+          <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto pl-5.5">
+            {notAdded.map(problem => <li key={problem} className="break-words">{problem}</li>)}
+          </ul>
         </div>
       )}
     </div>
