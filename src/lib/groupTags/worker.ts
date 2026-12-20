@@ -1,10 +1,12 @@
 import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
 import { EMBED_MODEL, OllamaUnavailableError, embedTexts } from "../ollama";
-import { matchNewVideos, matchPendingTags } from "./matching";
+import { matchNewVideos, matchPendingTags, rematchAllTags } from "./matching";
+import { refreshTitleTerms } from "./terms";
 import { toSql, videoText } from "./vectors";
 
 const BATCH = 32;
+const TERMS_EVERY_MS = 24 * 3600000;
 
 async function pause(ms: number, stopping: () => boolean) {
   const until = Date.now() + ms;
@@ -41,19 +43,29 @@ async function prewarm() {
 }
 
 /**
- * Background work for group tags. The only model use is embedding each new video once (bge-m3, ~70 videos
- * a second); sorting videos into tags is plain SQL.
+ * Background work for group tags. The only model use is embedding each new video and each new title word
+ * once (bge-m3, ~70 texts a second); sorting videos into tags is plain SQL.
  */
 export async function runGroupTagLoops(stopping: () => boolean) {
   console.info("[Tags] Group tag loop started");
   await prewarm();
   let done = 0;
+  let termsAt = 0;
   while (!stopping()) {
     let embedded = 0;
     try {
       await matchPendingTags();
       embedded = await embedNextBatch();
       done += embedded;
+      // Title words: once at start, then daily, when no video is waiting.
+      if (!embedded && Date.now() - termsAt > TERMS_EVERY_MS) {
+        const added = await refreshTitleTerms(stopping);
+        if (added) {
+          console.info(`[Tags] Added ${added} title words`);
+          await rematchAllTags(stopping);
+        }
+        termsAt = Date.now();
+      }
       if (embedded && done % 2048 < BATCH) console.info(`[Tags] Embedded ${done} videos this run`);
     } catch (error) {
       console.error("[Tags] Group tag work failed:", (error as Error).message);

@@ -67,8 +67,9 @@ export async function getGroupTagOverview(input: Scope) {
       JOIN "channel_videos" v ON v."id" = g."videoId"
       WHERE g."state" = 'MATCH' AND v."channelId" = ANY(${channelIds}) AND v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS} ${where}
       GROUP BY 1`,
-    prisma.$queryRaw<{ total: number; embedded: number; otherVideos: number; otherViews: string }[]>`
+    prisma.$queryRaw<{ total: number; embedded: number; totalViews: string; otherVideos: number; otherViews: string }[]>`
       SELECT COUNT(*)::int AS "total", COUNT(e."videoId")::int AS "embedded",
+        COALESCE(SUM(v."viewCount") FILTER (WHERE e."videoId" IS NOT NULL), 0)::text AS "totalViews",
         COUNT(*) FILTER (WHERE e."videoId" IS NOT NULL AND NOT EXISTS (
           SELECT 1 FROM "group_video_tags" g JOIN "group_tags" t ON t."id" = g."tagId"
           WHERE g."videoId" = v."id" AND g."state" = 'MATCH' AND t."groupId" = ${input.groupId}))::int AS "otherVideos",
@@ -99,6 +100,8 @@ export async function getGroupTagOverview(input: Scope) {
       };
     }).sort((a, b) => b.views - a.views || b.videos - a.videos),
     other: { videos: scope?.otherVideos ?? 0, views: Number(scope?.otherViews ?? 0) },
+    // Each video once, however many topics it is in: the base of every percentage.
+    total: { videos: scope?.embedded ?? 0, views: Number(scope?.totalViews ?? 0) },
     scope: { videos: scope?.total ?? 0, embedded: scope?.embedded ?? 0 },
   };
 }

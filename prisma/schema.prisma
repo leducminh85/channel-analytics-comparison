@@ -367,6 +367,7 @@ model GroupTag {
   description String          @default("")
   vec         Unsupported("halfvec(1024)")? // text embedding nudged by the owner's picks; null until embedded
   threshold   Float? // score a video needs: from the spread of vec over a random video sample
+  pattern     String? // title regex: the name and the title words that mean the same
   refMean     Float? // similarity of vec over a random video sample: mean and spread
   refSd       Float?
   matchedAt   DateTime? // last pass over the group's videos (null = waiting for one)
@@ -387,6 +388,16 @@ model TagEmbedding {
   createdAt DateTime                      @default(now())
 
   @@map("tag_embeddings")
+}
+
+// Words and two-word phrases seen in titles, embedded once each: gives a topic its same-meaning title words.
+model TitleTerm {
+  term      String                        @id
+  model     String
+  vec       Unsupported("halfvec(1024)")
+  createdAt DateTime                      @default(now())
+
+  @@map("title_terms")
 }
 
 // Rows exist only for videos in the tag (MATCH) or taken out of it by the owner (REJECTED, kept so a

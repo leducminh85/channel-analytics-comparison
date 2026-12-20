@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
 import {
   createGroupTag,
   deleteGroupTag,
@@ -19,18 +19,25 @@ type Overview = Awaited<ReturnType<typeof getGroupTagOverview>>;
 type TagVideo = Awaited<ReturnType<typeof listGroupTagVideos>>["videos"][number];
 type PanelChannel = { id: string; title: string; logo_url: string | null };
 type TagRef = { id: string; name: string };
-type Filter = { groupId: string; channelId?: string; months: number };
+type Filter = { groupId: string; channelId?: string; months?: number; startDate?: string; endDate?: string };
 
 const RANGES = [
   { months: 1, label: "1 tháng" },
   { months: 3, label: "3 tháng" },
   { months: 6, label: "6 tháng" },
-  { months: 12, label: "12 tháng" },
-  { months: 0, label: "Tất cả" },
+  { months: 0, label: "Tuỳ chỉnh" },
 ];
 
+/** A day in GMT+7 as yyyy-mm-dd, `monthsBack` months before today. */
+function dayString(monthsBack = 0) {
+  const day = new Date(Date.now() + 7 * 3600000);
+  day.setUTCMonth(day.getUTCMonth() - monthsBack);
+  return day.toISOString().slice(0, 10);
+}
+
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
-const full = new Intl.NumberFormat("vi-VN");
+const full = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 0 });
+const percent = new Intl.NumberFormat("vi-VN", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
 function errorMessage(error: unknown) {
   return error instanceof Error && error.message.length < 240 && !/Prisma|invocation|__TURBOPACK__/.test(error.message)
@@ -39,6 +46,8 @@ function errorMessage(error: unknown) {
 
 // 16px text on phones: iOS zooms the page when a smaller field gets focus.
 const inputClass = "h-11 w-full rounded-xl border border-[#E5EAF4] bg-white px-3 text-base sm:h-9 sm:text-sm text-[#20263A] outline-none placeholder:text-[#98A2B3] focus:border-[#B9A9FF] focus:ring-2 focus:ring-[#EEE9FF]";
+
+const dateClass = "h-11 min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white px-2 text-base text-[#20263A] outline-none focus:border-[#B9A9FF] sm:h-9 sm:flex-none sm:text-xs";
 
 /** Name + meaning inputs, used to add a tag and to edit one. Enter in either field submits. */
 function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
@@ -215,69 +224,100 @@ function TagVideos({ filter, tagId, tags, canEdit, onChanged }: {
   );
 }
 
-// Phones: name + views on the first line, bar + video count on the second. Wider screens: four columns.
-const rowGrid = "grid min-w-0 flex-1 grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 sm:grid-cols-[3rem_minmax(0,1fr)_5rem_38%] sm:gap-x-0";
-const actionsWidth = "w-20 sm:w-16";
-const iconButton = "flex h-10 w-10 items-center justify-center rounded-lg text-[#98A2B3] sm:h-8 sm:w-8";
+type Row = { videos: number; views: number };
+type SortKey = "name" | "videos" | "views" | "average";
+const COLUMNS: { label: string; sort: SortKey }[] = [
+  { label: "Số video", sort: "videos" },
+  { label: "% số video", sort: "videos" },
+  { label: "Tổng lượt xem", sort: "views" },
+  { label: "% lượt xem", sort: "views" },
+  { label: "Lượt xem/video", sort: "average" },
+];
+const average = (row: Row) => row.videos ? row.views / row.videos : 0;
 
-/** One topic (or "Khác") with its bar; tapping it opens its videos right below. */
-function TopicRow({ rank, name, title, videos, views, share, muted, pending, open, onToggle, actions, children }: {
-  rank?: number; name: string; title?: string; videos: number; views: number; share: number; muted?: boolean; pending?: boolean;
+// Phones scroll the numbers sideways under a first column that stays put.
+const firstCell = "sticky left-0 z-[1] w-32 min-w-32 max-w-32 pl-3 pr-2 text-left shadow-[1px_0_0_#E5EAF4] sm:w-auto sm:min-w-36 sm:max-w-none sm:pl-5 sm:shadow-none";
+const numberCell = "whitespace-nowrap px-3 text-right tabular-nums sm:px-2.5 lg:px-4";
+const iconButton = "flex h-8 w-8 items-center justify-center rounded-lg text-[#98A2B3]";
+const textButton = "flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl border border-[#E5EAF4] bg-white text-sm font-semibold text-[#475467]";
+
+function NumberCells({ row, total }: { row: Row; total: Row }) {
+  return [
+    full.format(row.videos),
+    percent.format(total.videos ? row.videos / total.videos : 0),
+    full.format(row.views),
+    percent.format(total.views ? row.views / total.views : 0),
+    full.format(average(row)),
+  ].map((text, index) => <td key={COLUMNS[index].label} className={`${numberCell} py-3`}>{text}</td>);
+}
+
+/** A row across the whole table whose content stays as wide as the visible part, however far the table is scrolled. */
+function WideRow({ children }: { children: ReactNode }) {
+  return (
+    <tr className="bg-[#FAFBFF]">
+      <td colSpan={COLUMNS.length + 2} className="border-b border-[#F1F4FF] p-0">
+        <div className="sticky left-0 w-[100cqw] px-3 py-3 sm:px-5">{children}</div>
+      </td>
+    </tr>
+  );
+}
+
+/** One topic (or "Khác"); clicking it opens its videos right below, in a box of their own height. */
+function TopicRow({ name, title, row, total, muted, pending, open, onToggle, actions, children }: {
+  name: string; title?: string; row: Row; total: Row; muted?: boolean; pending?: boolean;
   open: boolean; onToggle: () => void; actions?: ReactNode; children: ReactNode;
 }) {
+  const background = open ? "bg-[#FAFBFF]" : "bg-white group-hover:bg-[#FAFBFF]";
   return (
-    <li className="border-b border-[#F1F4FF]">
-      {/* Stays in view while its long video list scrolls, so it can always be closed again. */}
-      <div className={`flex items-center transition-colors hover:bg-[#FAFBFF] ${open ? "sticky top-14 z-10 bg-[#FAFBFF] lg:top-0" : ""}`}>
-        <button type="button" onClick={onToggle} aria-expanded={open} title={title}
-          className={`${rowGrid} rounded-lg py-3 text-left text-sm focus-visible:outline-2 focus-visible:outline-[#7357FF] sm:py-2.5 sm:text-xs ${muted ? "text-[#667085]" : "text-[#20263A]"}`}>
-          <span className="pl-1 font-bold text-[#98A2B3]">{rank}</span>
-          <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+    <>
+      <tr onClick={onToggle} title={title}
+        className={`group cursor-pointer [&>td]:border-b [&>td]:border-[#F1F4FF] ${open ? "bg-[#FAFBFF]" : "hover:bg-[#FAFBFF]"} ${muted ? "text-[#667085]" : "text-[#20263A]"}`}>
+        <td className={`${firstCell} ${background}`}>
+          <button type="button" aria-expanded={open} onClick={event => { event.stopPropagation(); onToggle(); }}
+            className="flex w-full items-center gap-1.5 rounded-lg py-3 text-left font-semibold focus-visible:outline-2 focus-visible:outline-[#7357FF]">
             {open ? <ChevronDown size={13} className="shrink-0" /> : <ChevronRight size={13} className="shrink-0" />}
             <span className="min-w-0 break-words">{name}</span>
-            {pending && <span className="shrink-0 rounded-md bg-[#F1F4FF] px-1.5 py-0.5 text-[12px] font-medium text-[#667085]">Đang chia…</span>}
-          </span>
-          <span className="col-start-3 row-start-2 text-right text-[12px] text-[#667085] sm:col-start-auto sm:row-start-auto sm:text-xs sm:font-semibold sm:text-[#475467]">
-            {full.format(videos)}<span className="sm:hidden"> video</span>
-          </span>
-          <span className="contents sm:flex sm:items-center sm:gap-3 sm:pl-3 sm:pr-1">
-            <span className="col-start-2 row-start-2 block h-2 flex-1 overflow-hidden rounded-full bg-[#F1F4FF]">
-              <span className={`block h-full rounded-full ${muted ? "bg-[#C9D0DE]" : "bg-[#7357FF]"}`} style={{ width: `${Math.min(1, share) * 100}%` }} />
-            </span>
-            <span className="col-start-3 row-start-1 text-right font-semibold sm:w-16">{compact.format(views)}<span className="sm:hidden"> view</span></span>
-          </span>
-        </button>
-        {actions}
-      </div>
-      {open && <div className="bg-[#FAFBFF] pb-4 pt-2 sm:px-3">{children}</div>}
-    </li>
+            {pending && <RefreshCw size={12} className="shrink-0 animate-spin text-[#98A2B3]" aria-label="Đang chia video" />}
+          </button>
+        </td>
+        <NumberCells row={row} total={total} />
+        <td className="hidden w-20 pr-4 sm:table-cell" onClick={event => event.stopPropagation()}>{actions}</td>
+      </tr>
+      {open && <WideRow>{children}</WideRow>}
+    </>
   );
 }
 
 /** The group's own tags: the owner types them in, videos of the group's channels are sorted into them. */
 export default function GroupTagsPanel({ channels, groupId }: { channels: PanelChannel[]; groupId: string }) {
-  const [months, setMonths] = useState(0);
+  const [months, setMonths] = useState(1);
+  const [dates, setDates] = useState({ start: "", end: "" });
+  const [sort, setSort] = useState<{ key: SortKey; up: boolean }>({ key: "views", up: false });
   const [channelId, setChannelId] = useState("");
   const [tick, setTick] = useState(0);
-  const filterKey = `${groupId}|${channelId}|${months}`;
+  const { start, end } = dates;
+  const badDates = !months && (!start || !end || start > end);
   const [result, setResult] = useState<{ key: string; data: Overview | null; error: string } | null>(null);
   const [expandedState, setExpandedState] = useState<{ view: string; tag: string } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  const filter = useMemo<Filter>(() => ({ groupId, channelId: channelId || undefined, months }), [groupId, channelId, months]);
+  const filter = useMemo<Filter>(() => ({ groupId, channelId: channelId || undefined, ...(months ? { months } : { startDate: start, endDate: end }) }),
+    [groupId, channelId, months, start, end]);
+  const filterKey = JSON.stringify(filter);
   const expanded = expandedState?.view === filterKey ? expandedState.tag : null;
-  const loading = result?.key !== filterKey;
+  const loading = !badDates && result?.key !== filterKey;
   const data = result?.data ?? null;
   const error = result?.error ?? "";
   const refresh = useCallback(() => setTick(value => value + 1), []);
 
   useEffect(() => {
+    if (badDates) return;
     let cancelled = false;
-    const key = `${groupId}|${channelId}|${months}`;
-    getGroupTagOverview({ groupId, channelId: channelId || undefined, months })
+    const key = JSON.stringify(filter);
+    getGroupTagOverview(filter)
       .then(value => { if (!cancelled) setResult({ key, data: value, error: "" }); })
       .catch(err => { if (!cancelled) setResult(prev => ({ key, data: prev?.key === key ? prev.data : null, error: errorMessage(err) })); });
     return () => { cancelled = true; };
-  }, [groupId, channelId, months, tick]);
+  }, [filter, badDates, tick]);
 
   // While videos are still being prepared, the numbers refresh on their own.
   const working = Boolean(data && (data.scope.embedded < data.scope.videos || data.tags.some(tag => !tag.ready)));
@@ -287,10 +327,14 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
     return () => clearInterval(timer);
   }, [working, refresh]);
 
-  const tags = data?.tags ?? [];
+  const tags = useMemo(() => {
+    const value = (tag: Row) => sort.key === "videos" ? tag.videos : sort.key === "average" ? average(tag) : tag.views;
+    const sorted = [...(data?.tags ?? [])].sort((a, b) => sort.key === "name" ? a.name.localeCompare(b.name, "vi") : value(a) - value(b));
+    return sort.up ? sorted : sorted.reverse();
+  }, [data, sort]);
+  const total = data?.total ?? { videos: 0, views: 0 };
   const tagRefs = tags.map(tag => ({ id: tag.id, name: tag.name }));
   const canEdit = Boolean(data?.canEdit);
-  const maxViews = Math.max(1, ...tags.map(tag => tag.views));
 
   const addTag = async (value: { name: string; description: string; force?: boolean }) => {
     const created = await createGroupTag({ groupId, ...value });
@@ -323,8 +367,17 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
 
   const toggleRow = (tag: string) => setExpandedState(expanded === tag ? null : { view: filterKey, tag });
   const videosFor = (tagId: string) => (
-    <TagVideos key={`${filterKey}|${tagId}`} filter={filter} tagId={tagId} tags={tagRefs} canEdit={canEdit} onChanged={refresh} />
+    <div className="max-h-[65vh] overflow-y-auto">
+      <TagVideos key={`${filterKey}|${tagId}`} filter={filter} tagId={tagId} tags={tagRefs} canEdit={canEdit} onChanged={refresh} />
+    </div>
   );
+
+  const chooseRange = (value: number) => {
+    if (!value && !start) setDates({ start: dayString(1), end: dayString() });
+    setMonths(value);
+  };
+  const sortBy = (key: SortKey) => setSort(prev => prev.key === key ? { key, up: !prev.up } : { key, up: key === "name" });
+  const sortIcon = (key: SortKey) => sort.key === key && (sort.up ? <ArrowUp size={12} /> : <ArrowDown size={12} />);
 
   return (
     <section className="rounded-2xl border border-[#E5EAF4] bg-white shadow-[0_2px_8px_rgba(32,38,58,0.03)]">
@@ -334,7 +387,7 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
           <h2 className="text-sm font-bold text-[#20263A]">Chủ đề của nhóm</h2>
         </div>
         <button type="button" onClick={refresh} title="Tải lại" aria-label="Tải lại"
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5EAF4] text-[#667085] hover:border-[#D7CCFF] hover:text-[#7357FF] sm:order-last sm:h-8 sm:w-8">
+          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5EAF4] text-[#667085] hover:border-[#D7CCFF] hover:text-[#7357FF] sm:h-8 sm:w-8">
           <RefreshCw size={14} />
         </button>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
@@ -344,12 +397,19 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
           </div>
           <div className="flex w-full rounded-xl bg-[#F1F4FF] p-0.5 sm:w-auto" role="group" aria-label="Khoảng thời gian đăng video">
             {RANGES.map(range => (
-              <button key={range.months} type="button" onClick={() => setMonths(range.months)} aria-pressed={months === range.months}
+              <button key={range.months} type="button" onClick={() => chooseRange(range.months)} aria-pressed={months === range.months}
                 className={`flex-1 whitespace-nowrap rounded-[10px] px-0.5 py-2.5 min-[360px]:px-1 text-xs font-semibold transition-colors sm:flex-none sm:px-2.5 sm:py-1.5 ${months === range.months ? "bg-white text-[#7357FF] shadow-xs" : "text-[#667085] hover:text-[#20263A]"}`}>
                 {range.label}
               </button>
             ))}
           </div>
+          {!months && (
+            <div className="flex w-full items-center gap-2 text-xs text-[#667085] sm:w-auto">
+              <input type="date" aria-label="Từ ngày" value={start} max={end || undefined} onChange={event => setDates({ start: event.target.value, end })} className={dateClass} />
+              <span>đến</span>
+              <input type="date" aria-label="Đến ngày" value={end} min={start || undefined} onChange={event => setDates({ start, end: event.target.value })} className={dateClass} />
+            </div>
+          )}
         </div>
       </div>
 
@@ -370,54 +430,82 @@ export default function GroupTagsPanel({ channels, groupId }: { channels: PanelC
 
       {error && <p role="alert" className="mx-3 mt-3 rounded-xl bg-rose-50 sm:mx-5 sm:mt-4 p-3 text-xs text-rose-700">{error}</p>}
 
-      <div className="px-3 py-2 sm:p-5">
-        {!loading && data && !tags.length ? (
-          <div className="my-1 rounded-xl border border-dashed border-[#D7CCFF] bg-[#FAFBFF] p-6 text-center sm:my-0 sm:p-8">
+      {badDates ? (
+        <p className="p-5 text-center text-sm text-[#667085]">{start && end ? "Ngày bắt đầu phải trước ngày kết thúc." : "Chọn ngày bắt đầu và ngày kết thúc."}</p>
+      ) : !loading && data && !tags.length ? (
+        <div className="p-3 sm:p-5">
+          <div className="rounded-xl border border-dashed border-[#D7CCFF] bg-[#FAFBFF] p-6 text-center sm:p-8">
             <p className="text-sm font-semibold text-[#20263A]">{canEdit ? "Chưa có chủ đề nào, nhập chủ đề đầu tiên ở trên" : "Chủ nhóm chưa tạo chủ đề nào"}</p>
           </div>
-        ) : (
-          <>
-            <div className="hidden border-b border-[#E5EAF4] text-[12px] font-semibold uppercase tracking-wide text-[#8A94A6] sm:flex" aria-hidden="true">
-              <div className={`${rowGrid} py-2`}>
-                <span className="pl-1">Hạng</span><span>Chủ đề</span><span className="text-right">Video</span><span className="pr-1 text-right">Tổng view</span>
-              </div>
-              {canEdit && <span className={actionsWidth} />}
-            </div>
-            <ul>
+        </div>
+      ) : (
+        <div className="@container overflow-x-auto" tabIndex={-1}>
+          <table className="w-full border-separate border-spacing-0 text-[13px]">
+            <thead>
+              <tr className="text-xs text-[#475467] [&>th]:border-b [&>th]:border-[#E5EAF4] [&>th]:bg-[#FAFBFF]">
+                <th scope="col" aria-sort={sort.key === "name" ? (sort.up ? "ascending" : "descending") : undefined} className={firstCell}>
+                  <button type="button" onClick={() => sortBy("name")} className={`flex items-center gap-1 py-3 font-bold ${sort.key === "name" ? "text-[#7357FF]" : ""}`}>Chủ đề{sortIcon("name")}</button>
+                </th>
+                {COLUMNS.map(column => (
+                  <th key={column.label} scope="col" aria-sort={sort.key === column.sort ? (sort.up ? "ascending" : "descending") : undefined} className={numberCell}>
+                    <button type="button" onClick={() => sortBy(column.sort)} className={`inline-flex items-center gap-1 py-3 font-bold ${sort.key === column.sort ? "text-[#7357FF]" : "hover:text-[#20263A]"}`}>
+                      {column.label}{!column.label.startsWith("%") && sortIcon(column.sort)}
+                    </button>
+                  </th>
+                ))}
+                <th className="hidden sm:table-cell" aria-label="Thao tác" />
+              </tr>
+            </thead>
+            <tbody>
               {loading && !error && Array.from({ length: 6 }, (_, row) => (
-                <li key={`skeleton-${row}`} className="flex items-center gap-3 border-b border-[#F1F4FF] py-4 sm:py-3" aria-hidden="true">
-                  <Bone className="h-3 w-5" /><Bone className={`h-3.5 ${["w-40", "w-28", "w-36"][row % 3]}`} /><Bone className="ml-auto h-3.5 w-14" />
-                </li>
+                <tr key={`skeleton-${row}`} aria-hidden="true" className="[&>td]:border-b [&>td]:border-[#F1F4FF]">
+                  <td className={`${firstCell} bg-white py-3.5`}><Bone className={`h-3.5 ${["w-24", "w-16", "w-20"][row % 3]}`} /></td>
+                  {COLUMNS.map(column => <td key={column.label} className={numberCell}><Bone className="ml-auto h-3.5 w-12" /></td>)}
+                  <td className="hidden sm:table-cell" />
+                </tr>
               ))}
-              {!loading && tags.map((tag, index) => editing === tag.id ? (
-                <li key={tag.id} className="border-b border-[#F1F4FF] bg-[#FAFBFF] py-3 sm:px-1">
+              {!loading && tags.map(tag => editing === tag.id ? (
+                <WideRow key={tag.id}>
                   <TagForm initial={{ name: tag.name, description: tag.description }} submitLabel="Lưu" busyLabel="Đang chia lại…"
                     onSubmit={saveTag(tag.id)} onCancel={() => setEditing(null)} />
-                </li>
+                </WideRow>
               ) : (
-                <TopicRow key={tag.id} rank={index + 1} name={tag.name} videos={tag.videos} views={tag.views} share={tag.views / maxViews}
-                  title={[tag.description, `${full.format(tag.views)} view · ${full.format(tag.videos)} video`].filter(Boolean).join(" · ")}
+                <TopicRow key={tag.id} name={tag.name} title={tag.description || undefined} row={tag} total={total}
                   pending={!tag.ready} open={expanded === tag.id} onToggle={() => toggleRow(tag.id)}
                   actions={canEdit && (
-                    <div className={`flex shrink-0 justify-end ${actionsWidth}`}>
+                    <div className="flex justify-end">
                       <button type="button" onClick={() => setEditing(tag.id)} aria-label={`Sửa chủ đề ${tag.name}`} title="Sửa" className={`${iconButton} hover:bg-[#F1F4FF] hover:text-[#7357FF]`}><Pencil size={14} /></button>
                       <button type="button" onClick={() => void removeTag(tag)} aria-label={`Xoá chủ đề ${tag.name}`} title="Xoá" className={`${iconButton} hover:bg-rose-50 hover:text-rose-600`}><Trash2 size={14} /></button>
                     </div>
                   )}>
+                  {canEdit && (
+                    <div className="mb-3 flex gap-2 sm:hidden">
+                      <button type="button" onClick={() => setEditing(tag.id)} className={textButton}><Pencil size={14} />Sửa</button>
+                      <button type="button" onClick={() => void removeTag(tag)} className={textButton}><Trash2 size={14} />Xoá</button>
+                    </div>
+                  )}
                   {videosFor(tag.id)}
                 </TopicRow>
               ))}
               {!loading && data && tags.length > 0 && (
-                <TopicRow name="Khác" videos={data.other.videos} views={data.other.views} share={data.other.views / maxViews} muted
-                  open={expanded === "other"} onToggle={() => toggleRow("other")}
-                  actions={canEdit && <div className={`shrink-0 ${actionsWidth}`} />}>
-                  {videosFor("other")}
-                </TopicRow>
+                <>
+                  <TopicRow name="Khác" row={data.other} total={total} muted open={expanded === "other"} onToggle={() => toggleRow("other")}>
+                    {videosFor("other")}
+                  </TopicRow>
+                  <tr className="font-bold text-[#20263A] [&>td]:bg-[#F5F2FF]">
+                    <td className={`${firstCell} py-3`}>Tổng</td>
+                    <NumberCells row={total} total={total} />
+                    <td className="hidden sm:table-cell" />
+                  </tr>
+                </>
               )}
-            </ul>
-          </>
-        )}
-      </div>
+            </tbody>
+          </table>
+        </div>
+      )}
+      {!badDates && tags.length > 0 && (
+        <p className="border-t border-[#E5EAF4] px-3 py-3 text-xs text-[#667085] sm:px-5">Lượt xem đến nay của video đăng trong khoảng đã chọn. Một video có thể thuộc nhiều chủ đề nên các % cộng lại có thể hơn 100%.</p>
+      )}
     </section>
   );
 }

@@ -2,10 +2,11 @@ import { Prisma } from "@prisma/client";
 import prisma from "../prisma";
 import { MIN_VIDEO_DURATION_SECONDS } from "../services/youtubeVideos";
 import { EMBED_MODEL, embedTexts } from "../ollama";
+import { sameMeaningTerms } from "./terms";
 import { fromSql, normalize, tagText, toSql } from "./vectors";
 
 // No AI model judges videos. A video is in a tag when either
-//  - its title contains the tag's name as whole words (titlePattern), or
+//  - its title contains the tag's name, or a title word that means the same (terms.ts), as whole words, or
 //  - its embedding is clearly closer to the tag than usual (pgvector, inside Postgres).
 // The only model call is embedding a tag's text, once per distinct text across all groups (tag_embeddings).
 //
@@ -15,6 +16,9 @@ import { fromSql, normalize, tagText, toSql } from "./vectors";
 // z 3 most on-topic ones were lost. 2.5 sits between, and the title rule brings back the ones it misses.
 const MATCH_Z = 2.5;
 const MATCH_MIN = 0.43;
+// When title words already find most of a tag, what the embedding adds at 2.5 is nearly all off topic.
+const STRICT_Z = 3;
+const STRICT_WORD_SHARE = 0.75;
 /** Two tags of one group closer than this mean the same thing (the owner is asked before adding). */
 export const SAME_TAG = 0.82;
 
@@ -23,15 +27,24 @@ const LEARN_WEIGHT = 0.5;
 const LEARN_FULL_AT = 4;
 const SAMPLE_TARGET = 3000;
 
-function thresholdFor(mean: number, sd: number) {
-  return Math.max(MATCH_MIN, mean + MATCH_Z * sd);
+function thresholdFor(mean: number, sd: number, z = MATCH_Z) {
+  return Math.max(MATCH_MIN, mean + z * sd);
 }
 
-/** Postgres regex for the tag's name as whole words in a title, plural included; null when too short to mean much. */
-export function titlePattern(name: string) {
-  const words = name.trim().split(/[\s-]+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  if (words.join("").length < 3) return null;
-  return `(^|\\W)${words.join("[\\s-]+")}(s|es)?($|\\W)`;
+/** Postgres regex for phrases as whole words in a title, plural included; null when all are too short to mean much. */
+export function titlePattern(phrases: string[]) {
+  const parts = phrases
+    .map(phrase => phrase.trim().split(/[\s-]+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
+    .filter(words => words.join("").length >= 3)
+    .map(words => words.join("[\\s-]+"));
+  return parts.length ? `(^|\\W)(${[...new Set(parts)].join("|")})(s|es)?($|\\W)` : null;
+}
+
+/** The tag's name and the title words that mean the same, with and without its description. */
+async function tagPattern(name: string, description: string) {
+  const texts = description.trim() ? ["", description] : [""];
+  const found = await Promise.all(texts.map(async text => sameMeaningTerms(name, await textVector(name, text))));
+  return titlePattern([name, ...found.flat()]);
 }
 
 /** Embedding of a tag text; the same words (any case) in any group are embedded only once. */
@@ -91,19 +104,23 @@ async function refreshOnce(tagId: string) {
   const tag = await prisma.groupTag.findUnique({ where: { id: tagId }, select: { groupId: true, name: true, description: true } });
   if (!tag) return 0;
   const vector = toSql(await learnedVector(tagId, await textVector(tag.name, tag.description)));
-  const { mean, sd } = await spread(vector);
-  const threshold = thresholdFor(mean, sd);
-  const scored = await prisma.$queryRaw<{ videoId: string; score: number }[]>`
-    SELECT e."videoId", -(e."vec" <#> ${vector}::halfvec) AS "score"
+  const [{ mean, sd }, pattern] = await Promise.all([spread(vector), tagPattern(tag.name, tag.description)]);
+  let threshold = thresholdFor(mean, sd);
+  let scored = await prisma.$queryRaw<{ videoId: string; score: number; word: boolean }[]>`
+    SELECT e."videoId", -(e."vec" <#> ${vector}::halfvec) AS "score", COALESCE(v."title" ~* ${pattern}::text, false) AS "word"
     FROM "group_channels" gc
     JOIN "channel_videos" v ON v."channelId" = gc."channelId" AND v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS}
     JOIN "video_embeddings" e ON e."videoId" = v."id"
-    WHERE gc."groupId" = ${tag.groupId} AND (-(e."vec" <#> ${vector}::halfvec) >= ${threshold} OR v."title" ~* ${titlePattern(tag.name)}::text)`;
+    WHERE gc."groupId" = ${tag.groupId} AND (-(e."vec" <#> ${vector}::halfvec) >= ${threshold} OR v."title" ~* ${pattern}::text)`;
+  if (scored.length && scored.filter(row => row.word).length >= scored.length * STRICT_WORD_SHARE) {
+    threshold = thresholdFor(mean, sd, STRICT_Z);
+    scored = scored.filter(row => row.word || row.score >= threshold);
+  }
   const keep = new Set(scored.map(row => row.videoId));
   await prisma.$transaction(async tx => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${tagId}))`;
     await tx.$executeRaw`
-      UPDATE "group_tags" SET "vec" = ${vector}::halfvec, "refMean" = ${mean}, "refSd" = ${sd}, "threshold" = ${threshold},
+      UPDATE "group_tags" SET "vec" = ${vector}::halfvec, "refMean" = ${mean}, "refSd" = ${sd}, "threshold" = ${threshold}, "pattern" = ${pattern},
         "matchedAt" = now() WHERE "id" = ${tagId}`;
     const existing = await tx.groupVideoTag.findMany({ where: { tagId }, select: { videoId: true, source: true } });
     const present = new Set(existing.map(row => row.videoId));
@@ -169,7 +186,7 @@ export async function matchNewVideos(videoIds: string[]) {
   if (!videoIds.length) return 0;
   const tags = await prisma.groupTag.findMany({
     where: { matchedAt: { not: null }, group: { channels: { some: { channel: { videos: { some: { id: { in: videoIds } } } } } } } },
-    select: { id: true, name: true },
+    select: { id: true },
   });
   if (!tags.length) return 0;
   for (let attempt = 1; ; attempt++) {
@@ -177,12 +194,11 @@ export async function matchNewVideos(videoIds: string[]) {
       return await prisma.$executeRaw`
         INSERT INTO "group_video_tags" ("tagId", "videoId", "score", "state", "source", "updatedAt")
         SELECT t."id", e."videoId", -(e."vec" <#> t."vec"), 'MATCH', 'AUTO', now()
-        FROM unnest(${tags.map(tag => tag.id)}::text[], ${tags.map(tag => titlePattern(tag.name))}::text[]) AS d(id, pattern)
-        JOIN "group_tags" t ON t."id" = d.id AND t."vec" IS NOT NULL
+        FROM "group_tags" t
         JOIN "group_channels" gc ON gc."groupId" = t."groupId"
         JOIN "channel_videos" v ON v."channelId" = gc."channelId" AND v."durationSeconds" > ${MIN_VIDEO_DURATION_SECONDS}
         JOIN "video_embeddings" e ON e."videoId" = v."id"
-        WHERE v."id" = ANY(${videoIds}) AND (-(e."vec" <#> t."vec") >= t."threshold" OR v."title" ~* d.pattern)
+        WHERE t."id" = ANY(${tags.map(tag => tag.id)}) AND t."vec" IS NOT NULL AND v."id" = ANY(${videoIds}) AND (-(e."vec" <#> t."vec") >= t."threshold" OR v."title" ~* t."pattern")
         ON CONFLICT ("tagId", "videoId") DO NOTHING`;
     } catch (error) {
       // A tag being re-sorted at the same moment can deadlock this insert; it is safe to run again.
@@ -204,6 +220,15 @@ export async function matchPendingTags(limit = 10) {
     ORDER BY t."createdAt" LIMIT ${limit}`;
   for (const tag of tags) await refreshTag(tag.id);
   return tags.length;
+}
+
+/** Re-sorts every tag, after new title words may have given some of them more same-meaning words. */
+export async function rematchAllTags(stopping: () => boolean) {
+  const tags = await prisma.groupTag.findMany({ select: { id: true }, orderBy: { createdAt: "asc" } });
+  for (const tag of tags) {
+    if (stopping()) return;
+    await refreshTag(tag.id);
+  }
 }
 
 /** The closest other tag of the group, when it means the same thing as `vector`. */
