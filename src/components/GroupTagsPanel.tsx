@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ChevronUp, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
 import {
   createGroupTag,
   deleteGroupTag,
@@ -22,10 +22,6 @@ type TagVideo = Awaited<ReturnType<typeof listGroupTagVideos>>["videos"][number]
 type PanelChannel = { id: string; title: string; logo_url: string | null };
 type TagRef = { id: string; name: string };
 type Filter = { groupId: string; channelId?: string; months?: number; startDate?: string; endDate?: string };
-
-/** Topics shown on a video, and rows shown in the table, before "more". */
-const CHIPS = 3;
-const ROWS = 10;
 
 const RANGES = [
   { months: 1, label: "1 tháng" },
@@ -54,6 +50,17 @@ function errorMessage(error: unknown) {
 const inputClass = "h-11 w-full rounded-xl border border-[#E5EAF4] bg-white px-3 text-base sm:h-9 sm:text-sm text-[#20263A] outline-none placeholder:text-[#98A2B3] focus:border-[#B9A9FF] focus:ring-2 focus:ring-[#EEE9FF]";
 
 const dateClass = "h-11 min-w-0 flex-1 rounded-xl border border-[#E5EAF4] bg-white px-2 text-base text-[#20263A] outline-none focus:border-[#B9A9FF] sm:h-9 sm:flex-none sm:text-xs";
+
+// Vietnamese syllables that are not English words: a name made mostly of them was typed without its accents,
+// which the matching cannot read ("san bay" reads as San Francisco, "ban gai" as ban).
+const BARE_VIETNAMESE = new Set(("nguoi viet nam cua chong vo gai trai trom cap cu moi nha giau ngheo tre em con chau ong ba bo me "
+  + "anh chi hang xom khach cong dan quyen chu bay may xe tau duong pho cho meo ga lon ca cho choi hoc truong thay giao vien "
+  + "bac si benh vien canh sat luat su toa an tu toi pham ke lua dao tien vang ban be yeu ghet cuoi khoc ma quy than tien "
+  + "dep xau nau com uong ruou bia say dien thoai mua sam lam viec ve sinh").split(" "));
+function typedWithoutAccents(name: string) {
+  const words = name.toLowerCase().split(/\s+/).filter(Boolean);
+  return words.length > 1 && /^[a-z\s]+$/.test(name.toLowerCase()) && words.filter(word => BARE_VIETNAMESE.has(word)).length * 2 >= words.length;
+}
 
 /** Name + meaning inputs, used to add a tag and to edit one. Enter in either field submits. */
 function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
@@ -107,6 +114,9 @@ function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
           )}
         </div>
       </div>
+      {typedWithoutAccents(name) && (
+        <p className="text-xs text-amber-700">Gõ tiếng Việt có dấu (ví dụ “sân bay”) hoặc tiếng Anh, để máy hiểu đúng nghĩa.</p>
+      )}
       {error && <p role="alert" className="text-xs text-rose-600">{error}</p>}
     </form>
     <ConfirmModal
@@ -124,18 +134,16 @@ function TagForm({ initial, busyLabel, submitLabel, onSubmit, onCancel }: {
   );
 }
 
-/** Topics of one video; a few are shown, the rest on request. The owner removes them here and adds them in the picker. */
+/** Topics of one video. The owner removes them here and adds them in the picker. */
 function VideoTags({ video, tags, openTag, canEdit, onToggle, onPicked }: {
   video: TagVideo; tags: TagRef[]; openTag: string; canEdit: boolean;
   onToggle: (tagId: string, on: boolean, picking?: boolean) => void; onPicked: () => void;
 }) {
-  const [all, setAll] = useState(false);
   // The topic whose list is open comes first, so it is never among the hidden ones.
   const own = [...video.tags].sort((a, b) => Number(b.id === openTag) - Number(a.id === openTag));
-  const shown = all ? own : own.slice(0, CHIPS);
   return (
     <div className="mt-1.5 flex flex-wrap items-center gap-1.5 sm:gap-1">
-      {shown.map(tag => (
+      {own.map(tag => (
         <span key={tag.id} className="inline-flex h-9 min-w-0 max-w-full items-center rounded-md bg-[#EEE9FF] pl-2 text-[12px] font-medium text-[#5B3FE0] sm:h-6 sm:max-w-44 sm:pl-1.5">
           <span title={tag.name} className={`min-w-0 truncate ${canEdit ? "" : "pr-2"}`}>{tag.name}</span>
           {canEdit && (
@@ -146,12 +154,6 @@ function VideoTags({ video, tags, openTag, canEdit, onToggle, onPicked }: {
           )}
         </span>
       ))}
-      {own.length > CHIPS && (
-        <button type="button" onClick={() => setAll(!all)} aria-expanded={all} aria-label={all ? "Thu gọn chủ đề" : `Xem thêm ${own.length - CHIPS} chủ đề`}
-          className="h-9 rounded-md bg-[#F1F4FF] px-2 text-[12px] font-semibold text-[#667085] hover:text-[#20263A] sm:h-6">
-          {all ? "Thu gọn" : `+${own.length - CHIPS}`}
-        </button>
-      )}
       {canEdit && tags.length > 0 && (
         <TopicPicker topics={tags} selected={own.map(tag => tag.id)} onToggle={(tagId, on) => onToggle(tagId, on, true)} onClose={onPicked} />
       )}
@@ -337,7 +339,6 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
   const badDates = !months && (!start || !end || start > end);
   const [result, setResult] = useState<{ key: string; data: Overview | null; error: string } | null>(null);
   const [expandedState, setExpandedState] = useState<{ view: string; tag: string } | null>(null);
-  const [allRows, setAllRows] = useState(false);
   const [deleting, setDeleting] = useState<TagRef | null>(null);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
@@ -374,7 +375,6 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
     return sort.up ? sorted : sorted.reverse();
   }, [data, sort]);
   const total = data?.total ?? { videos: 0, views: 0 };
-  const shownTags = allRows ? tags : tags.slice(0, ROWS);
   const tagRefs = tags.map(tag => ({ id: tag.id, name: tag.name }));
   const canEdit = Boolean(data?.canEdit);
 
@@ -510,7 +510,7 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
                   <td className="hidden sm:table-cell" />
                 </tr>
               ))}
-              {!loading && shownTags.map(tag => editing === tag.id ? (
+              {!loading && tags.map(tag => editing === tag.id ? (
                 <WideRow key={tag.id}>
                   <TagForm initial={{ name: tag.name, description: tag.description }} submitLabel="Lưu" busyLabel="Đang chia lại…"
                     onSubmit={saveTag(tag.id)} onCancel={() => setEditing(null)} />
@@ -535,15 +535,6 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
               ))}
               {!loading && data && tags.length > 0 && (
                 <>
-                  {tags.length > ROWS && (
-                    <WideRow>
-                      <button type="button" onClick={() => setAllRows(!allRows)} aria-expanded={allRows}
-                        className="flex w-full items-center justify-center gap-1 text-xs font-semibold text-[#7357FF] hover:text-[#6042EC]">
-                        {allRows ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        {allRows ? "Thu gọn" : `Xem thêm ${tags.length - ROWS} chủ đề`}
-                      </button>
-                    </WideRow>
-                  )}
                   <TopicRow name="Khác" row={data.other} total={total} muted open={expanded === "other"} onToggle={() => toggleRow("other")}>
                     {videosFor("other")}
                   </TopicRow>

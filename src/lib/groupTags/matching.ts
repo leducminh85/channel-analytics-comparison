@@ -31,19 +31,20 @@ function thresholdFor(mean: number, sd: number, z = MATCH_Z) {
   return Math.max(MATCH_MIN, mean + z * sd);
 }
 
-/** Postgres regex for phrases as whole words in a title, plural included; null when all are too short to mean much. */
+/** Postgres regex for phrases as whole words in a title, plurals included; null when all are too short to mean much. */
 export function titlePattern(phrases: string[]) {
   const parts = phrases
     .map(phrase => phrase.trim().split(/[\s-]+/).filter(Boolean).map(word => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")))
     .filter(words => words.join("").length >= 3)
-    .map(words => words.join("[\\s-]+"));
+    // Any word of a phrase may take a plural ("Sovereigns Citizen" is still "sovereign citizen").
+    .map(words => words.join("(s|es)?[\\s-]+"));
   return parts.length ? `(^|\\W)(${[...new Set(parts)].join("|")})(s|es)?($|\\W)` : null;
 }
 
 /** The tag's name and the title words that mean the same, with and without its description. */
 async function tagPattern(name: string, description: string) {
   const texts = description.trim() ? ["", description] : [""];
-  const found = await Promise.all(texts.map(async text => sameMeaningTerms(name, await textVector(name, text))));
+  const found = await Promise.all(texts.map(async text => sameMeaningTerms(name, await textVector(name, text), part => textVector(part, ""))));
   return titlePattern([name, ...found.flat()]);
 }
 
