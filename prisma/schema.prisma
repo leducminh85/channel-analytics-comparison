@@ -423,7 +423,8 @@ model GroupVideoTag {
   videoId   String
   score     Float
   state     String // MATCH | REJECTED
-  source    String // AUTO | MANUAL
+  source    String // AUTO (bar or title word) | AI (night review) | MANUAL (the owner)
+  aiChanged Boolean      @default(false) // the night review flipped the daytime sorting (listed for the owner to undo)
   updatedAt DateTime     @updatedAt
   tag       GroupTag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
   video     ChannelVideo @relation(fields: [videoId], references: [id], onDelete: Cascade)

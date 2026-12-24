@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Tags, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ChevronDown, ChevronRight, ExternalLink, Pencil, Plus, RefreshCw, Sparkles, Tags, Trash2, X } from "lucide-react";
 import {
   createGroupTag,
   deleteGroupTag,
@@ -12,6 +12,7 @@ import {
   updateGroupTag,
 } from "@/app/actions/groupTagActions";
 import ChannelPicker from "@/components/ChannelPicker";
+import AiChangesModal from "@/components/AiChangesModal";
 import ConfirmModal from "@/components/ConfirmModal";
 import TopicPicker from "@/components/TopicPicker";
 import { Bone } from "@/components/Skeleton";
@@ -342,6 +343,7 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
   const [deleting, setDeleting] = useState<TagRef | null>(null);
   const [removing, setRemoving] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const filter = useMemo<Filter>(() => ({ groupId, channelId: channelId || undefined, ...(months ? { months } : { startDate: start, endDate: end }) }),
     [groupId, channelId, months, start, end]);
   const filterKey = JSON.stringify(filter);
@@ -432,10 +434,18 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
           <Tags size={18} className="text-[#7357FF]" />
           <h2 className="text-sm font-bold text-[#20263A]">Chủ đề của nhóm</h2>
         </div>
-        <button type="button" onClick={refresh} title="Tải lại" aria-label="Tải lại"
-          className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5EAF4] text-[#667085] hover:border-[#D7CCFF] hover:text-[#7357FF] sm:h-8 sm:w-8">
-          <RefreshCw size={14} />
-        </button>
+        <div className="flex items-center gap-2">
+          {Boolean(data?.aiChanges) && (
+            <button type="button" onClick={() => setAiOpen(true)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-[#D7CCFF] bg-[#F5F2FF] px-3 text-sm font-semibold text-[#5B3FE0] hover:bg-[#EEE9FF] sm:h-8 sm:text-xs">
+              <Sparkles size={14} /> AI đã đổi {full.format(data?.aiChanges ?? 0)} video
+            </button>
+          )}
+          <button type="button" onClick={refresh} title="Tải lại" aria-label="Tải lại"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#E5EAF4] text-[#667085] hover:border-[#D7CCFF] hover:text-[#7357FF] sm:h-8 sm:w-8">
+            <RefreshCw size={14} />
+          </button>
+        </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
           <div className="w-full min-w-0 sm:w-72">
             <ChannelPicker channels={channels} selected={channels.find(channel => channel.id === channelId) ?? null}
@@ -549,6 +559,7 @@ export default function GroupTagsPanel({ channels, groupId, adding = false }: { 
           </table>
         </div>
       )}
+      {aiOpen && <AiChangesModal groupId={groupId} onClose={() => setAiOpen(false)} onChanged={refresh} />}
       <ConfirmModal
         isOpen={Boolean(deleting)}
         onClose={() => setDeleting(null)}

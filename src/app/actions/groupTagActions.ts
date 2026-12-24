@@ -26,6 +26,8 @@ async function authorize(groupId: string, write = false) {
   const links = await prisma.groupChannel.findMany({ where: { groupId }, select: { channelId: true, assignedAt: true } });
   return {
     canEdit: role === "OWNER",
+    // Only admins see and undo what the night review changed.
+    isAdmin: isAdminSession(session),
     channelIds: links.map(link => link.channelId),
     lastAdded: links.reduce((last, link) => Math.max(last, link.assignedAt.getTime()), 0),
   };
@@ -63,7 +65,7 @@ export async function getGroupTagOverview(input: Scope) {
   const access = await authorize(input.groupId);
   const channelIds = scopeChannels(access.channelIds, input.channelId);
   const where = rangeSql(input);
-  const [tagRows, scopeRows, tags] = await Promise.all([
+  const [tagRows, scopeRows, tags, aiRows] = await Promise.all([
     prisma.$queryRaw<{ id: string; videos: number; views: string }[]>`
       SELECT g."tagId" AS "id", COUNT(*)::int AS "videos", COALESCE(SUM(v."viewCount"), 0)::text AS "views"
       FROM "group_video_tags" g
@@ -87,6 +89,7 @@ export async function getGroupTagOverview(input: Scope) {
       select: { id: true, name: true, description: true, matchedAt: true, createdAt: true },
       orderBy: { createdAt: "asc" },
     }),
+    access.isAdmin ? prisma.groupVideoTag.count({ where: { source: "AI", aiChanged: true, tag: { groupId: input.groupId } } }) : 0,
   ]);
   const stats = new Map(tagRows.map(row => [row.id, row]));
   const scope = scopeRows[0];
@@ -108,6 +111,8 @@ export async function getGroupTagOverview(input: Scope) {
     // Each video once, however many topics it is in: the base of every percentage.
     total: { videos: scope?.embedded ?? 0, views: Number(scope?.totalViews ?? 0) },
     scope: { videos: scope?.total ?? 0, embedded: scope?.embedded ?? 0 },
+    // Night-review changes not undone or overridden yet; null for everyone but admins.
+    aiChanges: access.isAdmin ? aiRows : null,
   };
 }
 
@@ -206,7 +211,11 @@ export async function updateGroupTag(input: { groupId: string; tagId: string; na
     const similarTo = await sameMeaning(input.groupId, vector, tag.id);
     if (similarTo) return { updated: false as const, similarTo };
   }
-  await prisma.groupTag.update({ where: { id: tag.id }, data: { name, description, matchedAt: vector ? new Date() : null } });
+  // The night review's verdicts were for the old wording.
+  await prisma.$transaction([
+    prisma.groupVideoTag.deleteMany({ where: { tagId: tag.id, source: "AI" } }),
+    prisma.groupTag.update({ where: { id: tag.id }, data: { name, description, matchedAt: vector ? new Date() : null } }),
+  ]);
   if (vector) await sortNow(tag.id);
   return { updated: true as const };
 }
@@ -236,4 +245,72 @@ export async function setVideoTag(input: { groupId: string; tagId: string; video
   });
   await sortNow(tag.id);
   return { ok: true };
+}
+
+/** Night of a verdict, as a Vietnam-time date: the review runs 1:00-6:00 UTC+7. */
+const AI_DAY = Prisma.sql`to_char(g."updatedAt" + interval '7 hours', 'YYYY-MM-DD')`;
+const AI_CHANGES_SHOWN = 500;
+
+/** The night review's changes are for admins only, in any group. */
+async function authorizeAdmin(groupId: string) {
+  const session = await getServerSession(authOptions);
+  if (!getSessionUserId(session)) throw new Error("Vui lòng đăng nhập.");
+  if (!isAdminSession(session)) throw new Error("Không có quyền");
+  if (!await prisma.compareGroup.findUnique({ where: { id: groupId }, select: { id: true } })) throw new Error("Không tìm thấy nhóm.");
+}
+
+/** What the night review changed in the group's topics, one night at a time (the latest by default). Admins only. */
+export async function listAiChanges(input: { groupId: string; day?: string }) {
+  await authorizeAdmin(input.groupId);
+  const days = await prisma.$queryRaw<{ day: string; count: number }[]>`
+    SELECT ${AI_DAY} AS "day", COUNT(*)::int AS "count"
+    FROM "group_video_tags" g JOIN "group_tags" t ON t."id" = g."tagId"
+    WHERE t."groupId" = ${input.groupId} AND g."source" = 'AI' AND g."aiChanged"
+    GROUP BY 1 ORDER BY 1 DESC`;
+  const day = days.find(item => item.day === input.day)?.day ?? days[0]?.day;
+  const rows = day ? await prisma.$queryRaw<{ tagId: string; tagName: string; videoId: string; title: string; thumbnail: string | null; channelTitle: string; state: string }[]>`
+    SELECT g."tagId", t."name" AS "tagName", v."id" AS "videoId", v."title", v."thumbnail", c."title" AS "channelTitle", g."state"
+    FROM "group_video_tags" g
+    JOIN "group_tags" t ON t."id" = g."tagId"
+    JOIN "channel_videos" v ON v."id" = g."videoId"
+    JOIN "channels" c ON c."id" = v."channelId"
+    WHERE t."groupId" = ${input.groupId} AND g."source" = 'AI' AND g."aiChanged" AND ${AI_DAY} = ${day}
+    ORDER BY t."name", g."state", v."viewCount" DESC
+    LIMIT ${AI_CHANGES_SHOWN}` : [];
+  return {
+    days,
+    day: day ?? null,
+    changes: rows.map(row => ({
+      tagId: row.tagId,
+      tagName: row.tagName,
+      videoId: row.videoId,
+      title: row.title,
+      thumbnail: row.thumbnail,
+      channelTitle: row.channelTitle,
+      added: row.state === "MATCH",
+    })),
+  };
+}
+
+/**
+ * Puts night-review changes back the way the daytime sorting had them: the given pairs, or every change of
+ * one night. The undo is a person's choice, so it is kept as MANUAL, and the review never reads the video again.
+ * Admins only.
+ */
+export async function undoAiChanges(input: { groupId: string; pairs?: { tagId: string; videoId: string }[]; day?: string }) {
+  await authorizeAdmin(input.groupId);
+  const pairs = (input.pairs ?? []).slice(0, 1000);
+  if (!pairs.length && !input.day) return { undone: 0 };
+  const which = pairs.length
+    ? Prisma.sql`(g."tagId", g."videoId") IN (SELECT * FROM unnest(${pairs.map(pair => String(pair.tagId))}::text[], ${pairs.map(pair => String(pair.videoId))}::text[]))`
+    : Prisma.sql`${AI_DAY} = ${String(input.day)}`;
+  const undone = await prisma.$queryRaw<{ tagId: string }[]>`
+    UPDATE "group_video_tags" g
+    SET "state" = CASE WHEN g."state" = 'MATCH' THEN 'REJECTED' ELSE 'MATCH' END, "source" = 'MANUAL', "aiChanged" = false, "updatedAt" = now()
+    FROM "group_tags" t
+    WHERE t."id" = g."tagId" AND t."groupId" = ${input.groupId} AND g."source" = 'AI' AND g."aiChanged" AND ${which}
+    RETURNING g."tagId"`;
+  // Owner picks move the topic's vector: sort each touched topic again.
+  for (const tagId of new Set(undone.map(row => row.tagId))) await sortNow(tagId);
+  return { undone: undone.length };
 }

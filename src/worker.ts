@@ -5,6 +5,7 @@ import { enqueueUpdates, WORKER_LOCK } from "./lib/updateQueue";
 import { nextUpdateTask, processUpdateTask, finishJobIfReady } from "./lib/updateProcessor";
 import { runChannelImportLoop } from "./lib/channelImport";
 import { runGroupTagLoops } from "./lib/groupTags/worker";
+import { runTagReviewLoop } from "./lib/groupTags/review";
 
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 async function main() {
@@ -29,6 +30,8 @@ async function main() {
   await pulse();
   // Group tags (embeddings + AI check) use the local GPU, so they run beside the stats queue instead of blocking it.
   const groupTags = runGroupTagLoops(() => stopping);
+  // At night a chat model checks the videos close to each topic's bar.
+  const review = runTagReviewLoop(() => stopping);
   // Links a user just added must not wait for a slow stats request.
   const imports = runChannelImportLoop(() => stopping);
   try {
@@ -49,7 +52,7 @@ async function main() {
     }
   } finally {
     stopping = true;
-    await Promise.all([groupTags, imports]);
+    await Promise.all([groupTags, review, imports]);
     clearInterval(timer);
     await prisma.$disconnect();
     await lock.end();

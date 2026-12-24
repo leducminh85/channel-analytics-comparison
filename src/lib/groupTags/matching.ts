@@ -125,9 +125,10 @@ async function refreshOnce(tagId: string) {
         "matchedAt" = now() WHERE "id" = ${tagId}`;
     const existing = await tx.groupVideoTag.findMany({ where: { tagId }, select: { videoId: true, source: true } });
     const present = new Set(existing.map(row => row.videoId));
-    const gone = existing.filter(row => row.source !== "MANUAL" && !keep.has(row.videoId)).map(row => row.videoId);
+    // Only the bar's own picks move with the bar: the owner's and the night review's (review.ts) stay.
+    const gone = existing.filter(row => row.source === "AUTO" && !keep.has(row.videoId)).map(row => row.videoId);
     const added = scored.filter(row => !present.has(row.videoId));
-    if (gone.length) await tx.$executeRaw`DELETE FROM "group_video_tags" WHERE "tagId" = ${tagId} AND "source" <> 'MANUAL' AND "videoId" = ANY(${gone})`;
+    if (gone.length) await tx.$executeRaw`DELETE FROM "group_video_tags" WHERE "tagId" = ${tagId} AND "source" = 'AUTO' AND "videoId" = ANY(${gone})`;
     if (added.length) {
       await tx.$executeRaw`
         INSERT INTO "group_video_tags" ("tagId", "videoId", "score", "state", "source", "updatedAt")
@@ -192,9 +193,10 @@ export async function matchNewVideos(videoIds: string[]) {
   if (!tags.length) return 0;
   for (let attempt = 1; ; attempt++) {
     try {
-      // A video embedded again (its title changed) first leaves the topics it was sorted into before.
+      // A video embedded again (its title changed) first leaves the topics it was sorted into before,
+      // and the night review reads it again.
       const [, added] = await prisma.$transaction([
-        prisma.$executeRaw`DELETE FROM "group_video_tags" WHERE "source" = 'AUTO' AND "videoId" = ANY(${videoIds})`,
+        prisma.$executeRaw`DELETE FROM "group_video_tags" WHERE "source" IN ('AUTO', 'AI') AND "videoId" = ANY(${videoIds})`,
         prisma.$executeRaw`
         INSERT INTO "group_video_tags" ("tagId", "videoId", "score", "state", "source", "updatedAt")
         SELECT t."id", e."videoId", -(e."vec" <#> t."vec"), 'MATCH', 'AUTO', now()
