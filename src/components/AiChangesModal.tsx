@@ -135,10 +135,10 @@ export default function AiChangesModal({ groupId, onClose, onChanged }: { groupI
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
-          {error && <p role="alert" className="mb-3 rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-3 sm:px-5">
+          {error && <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-3 text-xs text-rose-700">{error}</p>}
           {!data && !error && (
-            <ul className="space-y-2" aria-hidden="true">
+            <ul className="mt-3 space-y-2" aria-hidden="true">
               {Array.from({ length: 4 }, (_, item) => (
                 <li key={item} className="flex gap-3"><Bone className="aspect-video w-20 shrink-0 rounded-lg" /><div className="flex-1 space-y-1.5"><Bone className="h-3 w-11/12" /><Bone className="h-3 w-1/2" /></div></li>
               ))}
@@ -148,8 +148,8 @@ export default function AiChangesModal({ groupId, onClose, onChanged }: { groupI
             <p className="py-8 text-center text-sm text-[#667085]">Không còn thay đổi nào của AI cần xem.</p>
           )}
           {groups.map(group => (
-            <section key={group.tagId} className="mb-4 last:mb-1">
-              <h4 className="sticky top-0 z-[1] -mx-1 mb-1.5 bg-white px-1 py-1 text-xs font-bold text-[#20263A]">
+            <section key={group.tagId} className="mb-2 last:mb-0">
+              <h4 className="sticky top-0 z-10 -mx-4 mb-1.5 bg-white px-4 pb-1.5 pt-3 text-xs sm:-mx-5 sm:px-5 font-bold text-[#20263A]">
                 {group.tagName} <span className="font-medium text-[#98A2B3]">· {group.items.length}</span>
               </h4>
               <ul className="space-y-1.5">
